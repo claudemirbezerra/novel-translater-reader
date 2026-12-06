@@ -62,9 +62,12 @@ def _search_and_maybe_confirm(
         return _SearchStep(search_error=SEARCH_FAILED_MESSAGE)
 
     if title_confirmed(chosen.original_title, results):
+        # If the choice changed while this search ran, nothing is stored and the
+        # caller reads back the current choice.
         store.replace_sites(
             conn,
             discovery_id,
+            candidate_id,
             [(r.title, r.url, r.snippet) for r in results[:SITE_LIMIT]],
         )
         conn.commit()

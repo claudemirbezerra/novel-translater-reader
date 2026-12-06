@@ -9,6 +9,8 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
+from app.domain import discovery
+from app.persistence import discovery as store
 from app.persistence.db import connect
 from app.prompts import TITLE_IDENTIFY, load_prompt
 from app.providers.fakes import FakeLlm, FakePageFetch, FakeWebSearch
@@ -683,3 +685,94 @@ def test_when_every_candidate_is_unconfirmed_nothing_is_published(
     assert body["candidates"] == []
     assert body["sites"] == []
     assert body["notice"]
+
+
+# ------------------------------------------------- choosing while a search runs
+
+
+class InterleavingSearch(FakeWebSearch):
+    """Runs `during` once, in the middle of the first search that starts."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.during = None
+
+    def search(self, query: str, *, limit: int = 10) -> list[SearchResult]:
+        if self.during is not None:
+            during, self.during = self.during, None
+            during()
+        return super().search(query, limit=limit)
+
+
+def test_a_search_that_finishes_after_another_choice_does_not_overwrite_it(
+    db_path, db: sqlite3.Connection, providers
+) -> None:
+    # Request A chooses RODYA, and while its search runs, request B chooses OTHER.
+    interleaving = InterleavingSearch()
+    interleaving.results_by_query = {
+        f"{RODYA_JA} novel": sites(3, RODYA_JA),
+        f"{OTHER_JA} novel": sites(2, OTHER_JA),
+    }
+    providers.search = interleaving
+    created = store.create(
+        db,
+        typed_title="Rodya",
+        target_language="ja",
+        outcome="ambiguous",
+        prompt_version=None,
+        candidate_titles=[RODYA_JA, OTHER_JA],
+    )
+    db.commit()
+    rodya, other = created.candidates
+    other_conn = connect(db_path)
+    interleaving.during = lambda: discovery.select_candidate(
+        other_conn, providers, created.id, other.id
+    )
+    try:
+        discovery.select_candidate(db, providers, created.id, rodya.id)
+    finally:
+        other_conn.close()
+
+    record = store.get(db, created.id)
+    assert record is not None
+    assert record.selected_candidate_id == other.id
+    assert record.searched is True
+    assert len(record.sites) == 2
+    assert all(OTHER_JA in (s.snippet or "") for s in record.sites)
+
+
+def test_an_unconfirmed_search_keeps_the_sites_of_the_choice_made_meanwhile(
+    db_path, db: sqlite3.Connection, providers
+) -> None:
+    # A is unconfirmed and is removed while B is the chosen one: B keeps its sites.
+    interleaving = InterleavingSearch()
+    interleaving.results_by_query = {
+        f"{UNCONFIRMED} novel": unrelated(),
+        f"{OTHER_JA} novel": sites(2, OTHER_JA),
+        f"{RODYA_JA} novel": sites(3, RODYA_JA),
+    }
+    providers.search = interleaving
+    created = store.create(
+        db,
+        typed_title="Rodya",
+        target_language="ja",
+        outcome="ambiguous",
+        prompt_version=None,
+        candidate_titles=[UNCONFIRMED, OTHER_JA, RODYA_JA],
+    )
+    db.commit()
+    bad, other, _ = created.candidates
+    other_conn = connect(db_path)
+    interleaving.during = lambda: discovery.select_candidate(
+        other_conn, providers, created.id, other.id
+    )
+    try:
+        discovery.select_candidate(db, providers, created.id, bad.id)
+    finally:
+        other_conn.close()
+
+    record = store.get(db, created.id)
+    assert record is not None
+    assert record.selected_candidate_id == other.id
+    assert record.searched is True
+    assert len(record.sites) == 2

@@ -129,13 +129,28 @@ def set_selection(conn: sqlite3.Connection, discovery_id: str, candidate_id: str
 
 
 def replace_sites(
-    conn: sqlite3.Connection, discovery_id: str, sites: Sequence[tuple[str, str, str | None]]
-) -> None:
+    conn: sqlite3.Connection,
+    discovery_id: str,
+    candidate_id: str,
+    sites: Sequence[tuple[str, str, str | None]],
+) -> bool:
     """Store up to ten (title, url, snippet) rows, ranked in the order given.
 
     Call this only after a successful, confirmed search: it also marks the
-    search as finished.
+    search as finished. The write applies only while ``candidate_id`` is still
+    the chosen one. Otherwise another selection came in during the search, and
+    nothing is written: returns False.
+
+    The first statement is the guarded UPDATE, so the check and the write are
+    one SQLite write transaction and cannot interleave with another selection.
     """
+    marked = conn.execute(
+        "UPDATE discovery_selection SET searched_at = ?"
+        " WHERE discovery_id = ? AND candidate_id = ?",
+        (datetime.now(timezone.utc).isoformat(), discovery_id, candidate_id),
+    )
+    if marked.rowcount == 0:
+        return False
     conn.execute("DELETE FROM discovery_site WHERE discovery_id = ?", (discovery_id,))
     for rank, (title, url, snippet) in enumerate(sites[:MAX_SITES], start=1):
         conn.execute(
@@ -143,19 +158,22 @@ def replace_sites(
             " VALUES (?, ?, ?, ?, ?)",
             (discovery_id, rank, title, url, snippet),
         )
-    conn.execute(
-        "UPDATE discovery_selection SET searched_at = ? WHERE discovery_id = ?",
-        (datetime.now(timezone.utc).isoformat(), discovery_id),
-    )
+    return True
 
 
 def remove_candidate(conn: sqlite3.Connection, discovery_id: str, candidate_id: str) -> None:
     """Drop a candidate the search could not confirm.
 
-    Its selection goes with it (foreign key cascade) and so do the sites, which
-    belonged to that choice.
+    If it is the chosen one, its selection goes with it (foreign key cascade)
+    and so do the sites, which belonged to that choice. If another candidate is
+    chosen meanwhile, that choice and its sites stay.
     """
-    conn.execute("DELETE FROM discovery_site WHERE discovery_id = ?", (discovery_id,))
+    conn.execute(
+        "DELETE FROM discovery_site WHERE discovery_id = ?"
+        " AND EXISTS (SELECT 1 FROM discovery_selection"
+        " WHERE discovery_id = ? AND candidate_id = ?)",
+        (discovery_id, discovery_id, candidate_id),
+    )
     conn.execute(
         "DELETE FROM discovery_candidate WHERE id = ? AND discovery_id = ?",
         (candidate_id, discovery_id),
