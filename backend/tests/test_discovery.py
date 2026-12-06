@@ -776,3 +776,45 @@ def test_an_unconfirmed_search_keeps_the_sites_of_the_choice_made_meanwhile(
     assert record.selected_candidate_id == other.id
     assert record.searched is True
     assert len(record.sites) == 2
+    # The verdict was for a title no longer chosen, so nothing was removed.
+    assert len(record.candidates) == 3
+
+
+def test_a_stale_unconfirmed_verdict_does_not_reset_a_finished_choice(
+    db_path, db: sqlite3.Connection, providers
+) -> None:
+    # Two candidates. A is chosen and its search is slow; B is chosen and finishes.
+    # A's search then comes back unconfirmed: B's finished search must survive.
+    interleaving = InterleavingSearch()
+    interleaving.results_by_query = {
+        f"{UNCONFIRMED} novel": unrelated(),
+        f"{OTHER_JA} novel": sites(2, OTHER_JA),
+    }
+    providers.search = interleaving
+    created = store.create(
+        db,
+        typed_title="Rodya",
+        target_language="ja",
+        outcome="ambiguous",
+        prompt_version=None,
+        candidate_titles=[UNCONFIRMED, OTHER_JA],
+    )
+    db.commit()
+    bad, other = created.candidates
+    other_conn = connect(db_path)
+    interleaving.during = lambda: discovery.select_candidate(
+        other_conn, providers, created.id, other.id
+    )
+    try:
+        discovery.select_candidate(db, providers, created.id, bad.id)
+    finally:
+        other_conn.close()
+
+    record = store.get(db, created.id)
+    assert record is not None
+    assert record.selected_candidate_id == other.id
+    assert record.searched is True
+    assert len(record.sites) == 2
+    assert record.outcome == "ambiguous"
+    # B was searched once (during A's search), and not again after A's verdict.
+    assert interleaving.queries == [f"{OTHER_JA} novel", f"{UNCONFIRMED} novel"]

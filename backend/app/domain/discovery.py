@@ -73,7 +73,12 @@ def _search_and_maybe_confirm(
         conn.commit()
         return _SearchStep()
 
-    store.remove_candidate(conn, discovery_id, candidate_id)
+    if not store.remove_candidate(conn, discovery_id, candidate_id):
+        # The choice moved on while this search ran. The verdict is about a
+        # title that is no longer chosen, so it is dropped; nothing is published.
+        conn.commit()
+        return _SearchStep()
+
     notice = NOTICE_UNCONFIRMED
     record = _reload(conn, discovery_id)
     if not record.candidates:
@@ -84,7 +89,10 @@ def _search_and_maybe_confirm(
     if len(record.candidates) == 1:
         remaining = record.candidates[0]
         store.set_outcome(conn, discovery_id, "single")
-        store.set_selection(conn, discovery_id, remaining.id)
+        if not store.claim_selection(conn, discovery_id, remaining.id):
+            # Another request chose a candidate meanwhile; its own search handles it.
+            conn.commit()
+            return _SearchStep(notice=notice)
         conn.commit()
         follow = _search_and_maybe_confirm(conn, providers, discovery_id, remaining.id)
         return _SearchStep(notice=notice, search_error=follow.search_error)

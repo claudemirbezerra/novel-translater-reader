@@ -161,12 +161,14 @@ def replace_sites(
     return True
 
 
-def remove_candidate(conn: sqlite3.Connection, discovery_id: str, candidate_id: str) -> None:
-    """Drop a candidate the search could not confirm.
+def remove_candidate(conn: sqlite3.Connection, discovery_id: str, candidate_id: str) -> bool:
+    """Drop a candidate the search could not confirm, but only while it is still the chosen one.
 
-    If it is the chosen one, its selection goes with it (foreign key cascade)
-    and so do the sites, which belonged to that choice. If another candidate is
-    chosen meanwhile, that choice and its sites stay.
+    A verdict from a search that finished after the choice moved on does not
+    describe the current choice, so nothing is removed and the result is False.
+    Removing the chosen candidate also removes its selection (foreign key
+    cascade) and its sites. The first statement is the guarded DELETE of the
+    sites, so the check and the removal are one SQLite write transaction.
     """
     conn.execute(
         "DELETE FROM discovery_site WHERE discovery_id = ?"
@@ -174,10 +176,24 @@ def remove_candidate(conn: sqlite3.Connection, discovery_id: str, candidate_id: 
         " WHERE discovery_id = ? AND candidate_id = ?)",
         (discovery_id, discovery_id, candidate_id),
     )
-    conn.execute(
-        "DELETE FROM discovery_candidate WHERE id = ? AND discovery_id = ?",
-        (candidate_id, discovery_id),
+    removed = conn.execute(
+        "DELETE FROM discovery_candidate WHERE id = ? AND discovery_id = ?"
+        " AND EXISTS (SELECT 1 FROM discovery_selection"
+        " WHERE discovery_id = ? AND candidate_id = ?)",
+        (candidate_id, discovery_id, discovery_id, candidate_id),
     )
+    return removed.rowcount == 1
+
+
+def claim_selection(conn: sqlite3.Connection, discovery_id: str, candidate_id: str) -> bool:
+    """Choose a candidate only if nothing is chosen yet. False when another choice came first."""
+    inserted = conn.execute(
+        "INSERT INTO discovery_selection (discovery_id, candidate_id)"
+        " SELECT ?, ? WHERE NOT EXISTS"
+        " (SELECT 1 FROM discovery_selection WHERE discovery_id = ?)",
+        (discovery_id, candidate_id, discovery_id),
+    )
+    return inserted.rowcount == 1
 
 
 def set_outcome(conn: sqlite3.Connection, discovery_id: str, outcome: str) -> None:
