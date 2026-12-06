@@ -5,6 +5,7 @@ title or snippet. A discovery never creates a work and never opens a site it lis
 """
 
 import sqlite3
+import threading
 from dataclasses import dataclass
 
 from app.deps import Providers
@@ -125,7 +126,32 @@ def create_discovery(
     return DiscoveryResult(_reload(conn, record.id), step.search_error, step.notice)
 
 
+_discovery_locks: dict[str, threading.RLock] = {}
+_discovery_locks_guard = threading.Lock()
+
+
+def _lock_for(discovery_id: str) -> threading.RLock:
+    with _discovery_locks_guard:
+        return _discovery_locks.setdefault(discovery_id, threading.RLock())
+
+
 def select_candidate(
+    conn: sqlite3.Connection, providers: Providers, discovery_id: str, candidate_id: str
+) -> DiscoveryResult:
+    """Choose a candidate and search its sites.
+
+    Choices for the same discovery run one at a time, in this process: a second
+    request waits until the search of the first one is over. So a search never
+    overlaps another choice of the same discovery, and a repeated choice sees
+    the finished search instead of starting another. The database checks in the
+    persistence layer stay in place as a second line of defense. The lock is
+    per process, which fits the single local server this app runs as.
+    """
+    with _lock_for(discovery_id):
+        return _select_candidate(conn, providers, discovery_id, candidate_id)
+
+
+def _select_candidate(
     conn: sqlite3.Connection, providers: Providers, discovery_id: str, candidate_id: str
 ) -> DiscoveryResult:
     record = store.get(conn, discovery_id)

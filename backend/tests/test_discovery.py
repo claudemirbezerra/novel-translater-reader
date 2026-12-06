@@ -5,6 +5,7 @@ Runs against the fakes only: no model, no search, no network.
 
 import json
 import sqlite3
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
@@ -778,6 +779,62 @@ def test_an_unconfirmed_search_keeps_the_sites_of_the_choice_made_meanwhile(
     assert len(record.sites) == 2
     # The verdict was for a title no longer chosen, so nothing was removed.
     assert len(record.candidates) == 3
+
+
+@pytest.mark.parametrize("second", ["same", "other"])
+def test_a_second_choice_waits_for_the_search_in_progress(
+    db_path, db: sqlite3.Connection, providers, second: str
+) -> None:
+    # While the search of RODYA runs, another request chooses RODYA again or OTHER.
+    # That request must wait for the search to finish, not overlap it.
+    waited: list[bool] = []
+    interleaving = InterleavingSearch()
+    interleaving.results_by_query = {
+        f"{RODYA_JA} novel": sites(3, RODYA_JA),
+        f"{OTHER_JA} novel": sites(2, OTHER_JA),
+    }
+    providers.search = interleaving
+    created = store.create(
+        db,
+        typed_title="Rodya",
+        target_language="ja",
+        outcome="ambiguous",
+        prompt_version=None,
+        candidate_titles=[RODYA_JA, OTHER_JA],
+    )
+    db.commit()
+    rodya, other = created.candidates
+    chosen_later = rodya if second == "same" else other
+
+    def second_request() -> None:
+        other_conn = connect(db_path)
+        try:
+            discovery.select_candidate(other_conn, providers, created.id, chosen_later.id)
+        finally:
+            other_conn.close()
+
+    worker = threading.Thread(target=second_request)
+
+    def during() -> None:
+        worker.start()
+        worker.join(timeout=0.3)
+        waited.append(worker.is_alive())  # still blocked by the search in progress
+
+    interleaving.during = during
+    discovery.select_candidate(db, providers, created.id, rodya.id)
+    worker.join(timeout=5)
+
+    assert waited == [True]
+    record = store.get(db, created.id)
+    assert record is not None
+    assert record.selected_candidate_id == chosen_later.id
+    assert record.searched is True
+    expected_sites = 3 if second == "same" else 2
+    assert len(record.sites) == expected_sites
+    expected_queries = [f"{RODYA_JA} novel"]
+    if second == "other":
+        expected_queries.append(f"{OTHER_JA} novel")
+    assert interleaving.queries == expected_queries
 
 
 def test_a_stale_unconfirmed_verdict_does_not_reset_a_finished_choice(
