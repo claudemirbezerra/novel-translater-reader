@@ -117,9 +117,11 @@ CREATE TABLE IF NOT EXISTS discovery_candidate (
 );
 
 -- DiscoverySelection: at most one choice per discovery. searched_at is set
--- when the search for this choice finished successfully, even with zero
--- results, so an empty answer is told apart from a failed search. It is NULL
--- when the search failed or has not run. init_db adds it to older databases.
+-- only when the search for this choice succeeded and its title was confirmed
+-- in the organic results (the sites are stored in the same step). It is NULL
+-- when the search failed, has not run, or the title was not confirmed (an
+-- unconfirmed candidate is removed). Only a NULL search is repeated for the
+-- same choice. init_db adds it to older databases.
 CREATE TABLE IF NOT EXISTS discovery_selection (
     discovery_id TEXT PRIMARY KEY REFERENCES discovery (id) ON DELETE CASCADE,
     candidate_id TEXT NOT NULL,

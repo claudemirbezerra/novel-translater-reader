@@ -24,6 +24,14 @@ def test_no_results_or_unrelated_results_do_not_confirm() -> None:
     assert not title_confirmed("ロディア・ザ・ハンマー", results("Warhammer", "USCIS Employer Data"))
 
 
+def test_a_title_split_across_unrelated_results_does_not_confirm() -> None:
+    assert not title_confirmed("ABCD EFGH", results("ABCD", "EFGH"))
+    assert not title_confirmed("ABCD EFGH", snippets("ABCD", "EFGH"))
+    # Not even across the title and the snippet of the same result.
+    split = [SearchResult(title="ABCD", url="https://s.test", snippet="EFGH")]
+    assert not title_confirmed("ABCD EFGH", split)
+
+
 def test_a_close_but_different_title_does_not_confirm() -> None:
     real = results("ロディア・ザ・ハンマー：フラれてから始まるファンタジー")
     assert not title_confirmed("ハンマーのロディア", real)

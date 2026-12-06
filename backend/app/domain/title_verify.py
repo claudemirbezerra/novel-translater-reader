@@ -27,12 +27,17 @@ def _squash(text: str) -> str:
 
 
 def title_confirmed(title: str, results: Sequence[SearchResult]) -> bool:
-    haystack = _squash(" ".join(f"{r.title} {r.snippet or ''}" for r in results))
     full = _squash(title)
-    if not full or not haystack:
+    if not full:
         return False
-    if full in haystack:
-        return True
     # Results may show only the main part of a long title.
     main = _squash(_SUBTITLE_SEPARATORS.split(title, maxsplit=1)[0])
-    return len(main) >= _MIN_MAIN_PART and main in haystack
+    use_main = len(main) >= _MIN_MAIN_PART
+    # Each result title and each snippet is checked on its own, so a title
+    # cannot be assembled from pieces of unrelated results.
+    for result in results:
+        for text in (result.title, result.snippet or ""):
+            squashed = _squash(text)
+            if full in squashed or (use_main and main in squashed):
+                return True
+    return False
