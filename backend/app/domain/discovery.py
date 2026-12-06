@@ -86,8 +86,9 @@ def select_candidate(
     if candidate_id not in {c.id for c in record.candidates}:
         raise SelectionConflict("candidate does not belong to this discovery")
 
-    # The same choice again returns what is stored; a failed search is retried.
-    if record.selected_candidate_id == candidate_id and record.sites:
+    # The same choice again returns what is stored. Only a search that failed (or
+    # never ran) is retried; a finished one with zero results is a valid answer.
+    if record.selected_candidate_id == candidate_id and record.searched:
         return DiscoveryResult(record)
 
     store.set_selection(conn, discovery_id, candidate_id)

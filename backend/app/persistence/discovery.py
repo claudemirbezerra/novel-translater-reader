@@ -7,6 +7,7 @@ title can be kept even when the search that follows it fails.
 import sqlite3
 import uuid
 from collections.abc import Sequence
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 
 TARGET_LANGUAGES = ("ja", "ko")
@@ -37,6 +38,8 @@ class DiscoveryRecord:
     prompt_version: str | None
     candidates: list[Candidate] = field(default_factory=list)
     selected_candidate_id: str | None = None
+    # True once the search for the selected candidate finished, even with no results.
+    searched: bool = False
     sites: list[Site] = field(default_factory=list)
 
 
@@ -90,7 +93,8 @@ def get(conn: sqlite3.Connection, discovery_id: str) -> DiscoveryRecord | None:
         )
     ]
     selection = conn.execute(
-        "SELECT candidate_id FROM discovery_selection WHERE discovery_id = ?", (discovery_id,)
+        "SELECT candidate_id, searched_at FROM discovery_selection WHERE discovery_id = ?",
+        (discovery_id,),
     ).fetchone()
     sites = [
         Site(rank=r["rank"], title=r["title"], url=r["url"], snippet=r["snippet"])
@@ -108,12 +112,14 @@ def get(conn: sqlite3.Connection, discovery_id: str) -> DiscoveryRecord | None:
         prompt_version=row["prompt_version"],
         candidates=candidates,
         selected_candidate_id=selection["candidate_id"] if selection else None,
+        searched=bool(selection and selection["searched_at"]),
         sites=sites,
     )
 
 
 def set_selection(conn: sqlite3.Connection, discovery_id: str, candidate_id: str) -> None:
-    """Record the one choice of this discovery. A new choice drops the old sites."""
+    """Record the one choice of this discovery. A new choice drops the old sites
+    and the mark that its search finished."""
     conn.execute("DELETE FROM discovery_site WHERE discovery_id = ?", (discovery_id,))
     conn.execute("DELETE FROM discovery_selection WHERE discovery_id = ?", (discovery_id,))
     conn.execute(
@@ -125,7 +131,11 @@ def set_selection(conn: sqlite3.Connection, discovery_id: str, candidate_id: str
 def replace_sites(
     conn: sqlite3.Connection, discovery_id: str, sites: Sequence[tuple[str, str, str | None]]
 ) -> None:
-    """Store up to ten (title, url, snippet) rows, ranked in the order given."""
+    """Store up to ten (title, url, snippet) rows, ranked in the order given.
+
+    Call this only after a successful search: it also marks the search as
+    finished, which stays true when the provider returned nothing.
+    """
     conn.execute("DELETE FROM discovery_site WHERE discovery_id = ?", (discovery_id,))
     for rank, (title, url, snippet) in enumerate(sites[:MAX_SITES], start=1):
         conn.execute(
@@ -133,3 +143,7 @@ def replace_sites(
             " VALUES (?, ?, ?, ?, ?)",
             (discovery_id, rank, title, url, snippet),
         )
+    conn.execute(
+        "UPDATE discovery_selection SET searched_at = ? WHERE discovery_id = ?",
+        (datetime.now(timezone.utc).isoformat(), discovery_id),
+    )

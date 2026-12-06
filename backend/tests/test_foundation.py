@@ -141,11 +141,11 @@ def test_selection_must_point_at_a_candidate_of_the_same_discovery(db: sqlite3.C
     db.execute("INSERT INTO discovery VALUES ('d2', 't', 'ja', 'ambiguous', NULL)")
     db.execute("INSERT INTO discovery_candidate VALUES ('k1', 'd1', 'A')")
     db.execute("INSERT INTO discovery_candidate VALUES ('k2', 'd2', 'B')")
-    db.execute("INSERT INTO discovery_selection VALUES ('d1', 'k1')")
+    db.execute("INSERT INTO discovery_selection (discovery_id, candidate_id) VALUES ('d1', 'k1')")
     with pytest.raises(sqlite3.IntegrityError):
-        db.execute("INSERT INTO discovery_selection VALUES ('d2', 'k1')")
+        db.execute("INSERT INTO discovery_selection (discovery_id, candidate_id) VALUES ('d2', 'k1')")
     with pytest.raises(sqlite3.IntegrityError):
-        db.execute("INSERT INTO discovery_selection VALUES ('d1', 'k2')")
+        db.execute("INSERT INTO discovery_selection (discovery_id, candidate_id) VALUES ('d1', 'k2')")
 
 
 def test_discovery_sites_rank_is_one_to_ten(db: sqlite3.Connection) -> None:
@@ -155,6 +155,20 @@ def test_discovery_sites_rank_is_one_to_ten(db: sqlite3.Connection) -> None:
     for rank in (0, 11):
         with pytest.raises(sqlite3.IntegrityError):
             db.execute("INSERT INTO discovery_site VALUES ('d1', ?, 't', 'https://x.test', NULL)", (rank,))
+
+
+def test_init_db_adds_searched_at_to_a_database_created_before_it_existed(db_path: Path) -> None:
+    conn = connect(db_path)
+    conn.execute("ALTER TABLE discovery_selection DROP COLUMN searched_at")
+    conn.commit()
+    columns = [r["name"] for r in conn.execute("PRAGMA table_info(discovery_selection)")]
+    assert "searched_at" not in columns
+
+    init_db(db_path)
+    init_db(db_path)  # and it stays idempotent
+
+    columns = [r["name"] for r in conn.execute("PRAGMA table_info(discovery_selection)")]
+    assert columns.count("searched_at") == 1
 
 
 def test_discovery_does_not_touch_works(db: sqlite3.Connection) -> None:

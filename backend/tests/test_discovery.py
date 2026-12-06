@@ -261,6 +261,54 @@ def test_repeating_the_same_choice_does_not_search_again(
     assert len(search.queries) == 1
 
 
+def test_a_search_with_zero_results_is_complete_and_not_retried(
+    client: TestClient, llm: FakeLlm, search: FakeWebSearch
+) -> None:
+    llm.queue(reply("ambiguous", RODYA_JA, OTHER_JA))
+    created = discover(client).json()
+    url = f"/api/discoveries/{created['id']}/selection"
+    payload = {"candidate_id": created["candidates"][0]["id"]}
+    search.results = []  # the provider answered, with nothing
+
+    first = client.post(url, json=payload).json()
+    second = client.post(url, json=payload).json()
+
+    assert first["sites"] == second["sites"] == []
+    assert "search_error" not in first and "search_error" not in second
+    assert len(search.queries) == 1
+
+
+def test_choosing_again_after_a_zero_result_search_searches_the_new_choice(
+    client: TestClient, llm: FakeLlm, search: FakeWebSearch
+) -> None:
+    llm.queue(reply("ambiguous", RODYA_JA, OTHER_JA))
+    created = discover(client).json()
+    first, second = created["candidates"]
+    url = f"/api/discoveries/{created['id']}/selection"
+
+    search.results = []
+    client.post(url, json={"candidate_id": first["id"]})
+    search.results = sites(2)
+    body = client.post(url, json={"candidate_id": second["id"]}).json()
+
+    assert len(body["sites"]) == 2
+    assert search.queries == [f"{RODYA_JA} novel", f"{OTHER_JA} novel"]
+
+
+def test_a_failed_search_is_not_marked_complete(
+    client: TestClient, llm: FakeLlm, search: FakeWebSearch, db: sqlite3.Connection
+) -> None:
+    llm.queue(reply("single", RODYA_JA))
+    search.error = SearchError("down")
+
+    body = discover(client).json()
+
+    row = db.execute(
+        "SELECT searched_at FROM discovery_selection WHERE discovery_id = ?", (body["id"],)
+    ).fetchone()
+    assert row["searched_at"] is None
+
+
 def test_duplicate_candidates_collapse_and_a_lone_one_is_single(
     client: TestClient, llm: FakeLlm, search: FakeWebSearch
 ) -> None:
