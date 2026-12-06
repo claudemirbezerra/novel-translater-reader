@@ -150,14 +150,14 @@ description: "Task list for the Portuguese novel reader"
 
 ### Tests for User Story 5 ⚠️
 
-- [ ] T034 [P] [US5] Add failing tests that theme is only `light` or `night`, defaults to `light`, is a single row, and saving it does not change ReadingPosition in `backend/tests/test_preferences.py`
-- [ ] T035 [P] [US5] Add a failing theme and layout test in `frontend/tests/Theme.test.tsx`
+- [X] T034 [P] [US5] Add failing tests that theme is only `light` or `night`, defaults to `light`, is a single row, and saving it does not change ReadingPosition in `backend/tests/test_preferences.py`
+- [X] T035 [P] [US5] Add a failing theme and layout test in `frontend/tests/Theme.test.tsx`
 
 ### Implementation for User Story 5
 
-- [ ] T036 [P] [US5] Persist ReaderPreference in `backend/app/persistence/preferences.py` with one row and theme `light` or `night`, default `light`
-- [ ] T037 [US5] Implement `GET /api/preferences` and `PUT /api/preferences` in `backend/app/api/preferences.py`
-- [ ] T038 [P] [US5] Add the theme control and the long-reading layout, without horizontal scrolling of the chapter text, in `frontend/src/components/ThemeToggle.tsx` and `frontend/src/styles/reader.css`
+- [X] T036 [P] [US5] Persist ReaderPreference in `backend/app/persistence/preferences.py` with one row and theme `light` or `night`, default `light`
+- [X] T037 [US5] Implement `GET /api/preferences` and `PUT /api/preferences` in `backend/app/api/preferences.py`
+- [X] T038 [P] [US5] Add the theme control and the long-reading layout, without horizontal scrolling of the chapter text, in `frontend/src/components/ThemeToggle.tsx` and `frontend/src/styles/reader.css`
 
 **Checkpoint**: Night theme survives a reload and does not move the reading point
 

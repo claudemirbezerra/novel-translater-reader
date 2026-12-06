@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import chapters, discoveries, works
+from app.api import chapters, discoveries, preferences, works
 from app.config import Settings
 from app.deps import Providers, default_providers
 from app.errors import install_error_handlers
@@ -39,6 +39,7 @@ def create_app(
     app.include_router(discoveries.router)
     app.include_router(works.router)
     app.include_router(chapters.router)
+    app.include_router(preferences.router)
     return app
 
 
