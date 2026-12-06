@@ -132,11 +132,11 @@ description: "Task list for the Portuguese novel reader"
 
 ### Tests for User Story 4 ⚠️
 
-- [ ] T032 [P] [US4] Add a failing navigation test for middle, first, and last chapters in `frontend/tests/ChapterNav.test.tsx`
+- [X] T032 [P] [US4] Add a failing navigation test for middle, first, and last chapters in `frontend/tests/ChapterNav.test.tsx`
 
 ### Implementation for User Story 4
 
-- [ ] T033 [US4] Implement previous, next, and back-to-list in `frontend/src/components/ChapterNav.tsx`, with no previous on `order_index` 0 and no next on the last chapter
+- [X] T033 [US4] Implement previous, next, and back-to-list in `frontend/src/components/ChapterNav.tsx`, with no previous on `order_index` 0 and no next on the last chapter
 
 **Checkpoint**: Navigation works from the ordered chapter list
 

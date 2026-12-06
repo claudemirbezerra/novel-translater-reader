@@ -92,7 +92,9 @@ export default function ChaptersPage() {
       <ReaderPage
         workId={work.id}
         chapterId={openChapterId}
+        chapters={chapters}
         onBack={() => setOpenChapterId(null)}
+        onNavigate={setOpenChapterId}
       />
     )
   }
