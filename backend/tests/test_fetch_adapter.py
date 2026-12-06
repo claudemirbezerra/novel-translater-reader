@@ -1,5 +1,7 @@
 """The page-fetch adapter, against a mocked HTTP transport. No network, no real sleeping."""
 
+import ipaddress
+
 import httpx
 import pytest
 
@@ -22,7 +24,29 @@ class Clock:
         self.now += seconds
 
 
-def adapter(handler, *, delay: float = 2.0, **kwargs) -> tuple[HttpPageFetch, list[httpx.Request], Clock]:
+PUBLIC_IP = "93.184.216.34"
+
+
+def public(host: str) -> list[str]:
+    """A resolver with no network: every host is on a public address."""
+    return [PUBLIC_IP]
+
+
+def like_dns(host: str) -> list[str]:
+    """``localhost`` is loopback, a literal address is itself, any other name is public."""
+    bare = host.strip("[]")
+    if bare == "localhost":
+        return ["127.0.0.1"]
+    try:
+        ipaddress.ip_address(bare)
+    except ValueError:
+        return [PUBLIC_IP]
+    return [bare]
+
+
+def adapter(
+    handler, *, delay: float = 2.0, resolver=public, **kwargs
+) -> tuple[HttpPageFetch, list[httpx.Request], Clock]:
     seen: list[httpx.Request] = []
     clock = Clock()
 
@@ -32,7 +56,12 @@ def adapter(handler, *, delay: float = 2.0, **kwargs) -> tuple[HttpPageFetch, li
 
     client = httpx.Client(transport=httpx.MockTransport(recording), follow_redirects=True)
     fetch = HttpPageFetch(
-        client=client, delay_seconds=delay, clock=clock.time, sleep=clock.sleep, **kwargs
+        client=client,
+        delay_seconds=delay,
+        clock=clock.time,
+        sleep=clock.sleep,
+        resolver=resolver,
+        **kwargs,
     )
     return fetch, seen, clock
 
@@ -175,3 +204,153 @@ def test_an_unknown_charset_falls_back_to_utf8() -> None:
     )
 
     assert fetch.fetch("https://novels.test/a").html == "<p>olá</p>"
+
+
+# ------------------------------------------------- destinations and redirects
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1/",
+        "http://127.1.2.3:8000/x",
+        "http://localhost/",
+        "http://10.0.0.5/",
+        "http://172.16.0.1/",
+        "http://192.168.1.1/",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://100.64.0.1/",
+        "http://0.0.0.0/",
+        "http://[::1]/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://[fe80::1]/",
+        "http://[fd00::1]/",
+    ],
+)
+def test_a_non_public_destination_is_never_requested(url: str) -> None:
+    fetch, seen, _ = adapter(lambda r: html_ok(), resolver=like_dns)
+
+    with pytest.raises(FetchError):
+        fetch.fetch(url)
+
+    assert seen == []
+
+
+def test_a_host_that_resolves_to_a_private_address_is_blocked() -> None:
+    fetch, seen, _ = adapter(lambda r: html_ok(), resolver=lambda host: ["10.1.2.3"])
+
+    with pytest.raises(FetchError):
+        fetch.fetch("https://internal.novels.test/a")
+
+    assert seen == []
+
+
+def test_every_address_of_a_host_must_be_public() -> None:
+    fetch, seen, _ = adapter(
+        lambda r: html_ok(), resolver=lambda host: [PUBLIC_IP, "192.168.0.9"]
+    )
+
+    with pytest.raises(FetchError):
+        fetch.fetch("https://mixed.novels.test/a")
+
+    assert seen == []
+
+
+def test_a_host_that_does_not_resolve_is_a_fetch_error() -> None:
+    def resolver(host: str) -> list[str]:
+        raise OSError("name not known")
+
+    fetch, seen, _ = adapter(lambda r: html_ok(), resolver=resolver)
+
+    with pytest.raises(FetchError):
+        fetch.fetch("https://nowhere.test/a")
+
+    assert seen == []
+
+
+def test_a_public_literal_address_is_allowed() -> None:
+    fetch, seen, _ = adapter(lambda r: html_ok(), resolver=lambda host: [host])
+
+    assert fetch.fetch("http://93.184.216.34/a").html == "<p>ok</p>"
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "http://127.0.0.1/admin",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://localhost:8000/api/works",
+        "http://[::1]/",
+        "ftp://novels.test/file",
+        "file:///etc/passwd",
+    ],
+)
+def test_a_redirect_to_a_blocked_destination_is_not_followed(location: str) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"location": location})
+
+    fetch, seen, _ = adapter(handler, resolver=like_dns)
+
+    with pytest.raises(FetchError):
+        fetch.fetch("https://novels.test/a")
+
+    assert [str(r.url) for r in seen] == ["https://novels.test/a"]  # the second hop is never sent
+
+
+def test_a_redirect_to_a_host_that_resolves_privately_is_not_followed() -> None:
+    def resolver(host: str) -> list[str]:
+        return ["10.0.0.7"] if host == "sneaky.test" else [PUBLIC_IP]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(301, headers={"location": "https://sneaky.test/in"})
+
+    fetch, seen, _ = adapter(handler, resolver=resolver)
+
+    with pytest.raises(FetchError):
+        fetch.fetch("https://novels.test/a")
+
+    assert len(seen) == 1
+
+
+def test_a_chain_of_public_redirects_is_followed_to_the_last_page() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/a":
+            return httpx.Response(301, headers={"location": "/b"})  # relative
+        if request.url.path == "/b":
+            return httpx.Response(302, headers={"location": "https://other.test/c"})
+        return html_ok("<p>end</p>")
+
+    fetch, seen, _ = adapter(handler)
+
+    page = fetch.fetch("https://novels.test/a")
+
+    assert page.url == "https://other.test/c"
+    assert page.html == "<p>end</p>"
+    assert [str(r.url) for r in seen] == [
+        "https://novels.test/a",
+        "https://novels.test/b",
+        "https://other.test/c",
+    ]
+
+
+def test_too_many_redirects_is_a_fetch_error() -> None:
+    counter = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        counter["n"] += 1
+        return httpx.Response(302, headers={"location": f"/hop{counter['n']}"})
+
+    fetch, seen, _ = adapter(handler)
+
+    with pytest.raises(FetchError):
+        fetch.fetch("https://novels.test/a")
+
+    assert len(seen) <= 10
+
+
+def test_a_redirect_without_a_location_is_a_fetch_error() -> None:
+    fetch, _, _ = adapter(lambda r: httpx.Response(302))
+
+    with pytest.raises(FetchError):
+        fetch.fetch("https://novels.test/a")
