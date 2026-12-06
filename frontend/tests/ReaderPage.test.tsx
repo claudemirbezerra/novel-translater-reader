@@ -38,7 +38,9 @@ describe('ReaderPage', () => {
     read.mockResolvedValue(reading())
     render(<ReaderPage workId="w1" chapterId="c1" onBack={() => {}} />)
 
-    await waitFor(() => expect(read).toHaveBeenCalledWith('w1', 'c1'))
+    await waitFor(() =>
+      expect(read).toHaveBeenCalledWith('w1', 'c1', expect.any(AbortSignal)),
+    )
     const article = await screen.findByRole('article')
     const paragraphs = article.querySelectorAll('p')
     expect([...paragraphs].map((p) => p.textContent)).toEqual([

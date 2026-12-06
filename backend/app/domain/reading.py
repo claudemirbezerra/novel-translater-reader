@@ -3,6 +3,9 @@
 Non-Portuguese text goes through ``literary_pt_v1`` only. Every model answer is
 validated before storage. A rejected answer never replaces a prior Reading; with
 no prior Reading the chapter surfaces an error instead of partial text.
+
+Writes to SQLite happen only after external provider calls finish, so a slow
+model request never holds a write lock.
 """
 
 from __future__ import annotations
@@ -98,6 +101,40 @@ def _to_glossary_records(
     ]
 
 
+def _persist_source_and_reading(
+    conn: sqlite3.Connection,
+    *,
+    work_id: str,
+    chapter_id: str,
+    text: str,
+    content_hash: str,
+    is_portuguese: bool,
+    paragraphs: list[str],
+    prompt_version: str | None,
+    glossary_updates: list[GlossaryUpdate] | None = None,
+) -> store.ReadingRecord:
+    store.upsert_source(
+        conn,
+        chapter_id=chapter_id,
+        text=text,
+        content_hash=content_hash,
+        is_portuguese=is_portuguese,
+    )
+    reading = store.upsert_reading(
+        conn,
+        chapter_id=chapter_id,
+        paragraphs=paragraphs,
+        prompt_version=prompt_version,
+        source_hash=content_hash,
+    )
+    if glossary_updates:
+        store.apply_glossary_updates(
+            conn, work_id, _to_glossary_records(work_id, glossary_updates)
+        )
+    conn.commit()
+    return reading
+
+
 def read_chapter(
     conn: sqlite3.Connection,
     providers: Providers,
@@ -141,23 +178,18 @@ def read_chapter(
 
     content_hash = _hash(text)
     is_portuguese = providers.language.is_portuguese(text)
-    store.upsert_source(
-        conn,
-        chapter_id=chapter_id,
-        text=text,
-        content_hash=content_hash,
-        is_portuguese=is_portuguese,
-    )
 
     if is_portuguese:
-        reading = store.upsert_reading(
+        reading = _persist_source_and_reading(
             conn,
+            work_id=work_id,
             chapter_id=chapter_id,
+            text=text,
+            content_hash=content_hash,
+            is_portuguese=True,
             paragraphs=paragraphs,
             prompt_version=None,
-            source_hash=content_hash,
         )
-        conn.commit()
         return ChapterReadingResult(
             chapter=chapter,
             work_id=work_id,
@@ -173,7 +205,15 @@ def read_chapter(
         and prior.source_hash == content_hash
         and prior.prompt_version == prompt.version
     ):
-        conn.commit()  # keep the freshly fetched ChapterSource
+        # Cache hit: refresh the source row only, no model call.
+        store.upsert_source(
+            conn,
+            chapter_id=chapter_id,
+            text=text,
+            content_hash=content_hash,
+            is_portuguese=False,
+        )
+        conn.commit()
         return ChapterReadingResult(
             chapter=chapter,
             work_id=work_id,
@@ -183,6 +223,7 @@ def read_chapter(
             prompt_version=prior.prompt_version,
         )
 
+    # Read glossary before the model call; no writes until generation finishes.
     glossary = store.list_glossary(conn, work_id)
     existing_forms = {e.source_form: e.portuguese_form for e in glossary}
 
@@ -197,6 +238,32 @@ def read_chapter(
             existing_glossary=existing_forms,
         )
     except (LlmError, ValidationError) as exc:
+        if prior is not None:
+            return ChapterReadingResult(
+                chapter=chapter,
+                work_id=work_id,
+                paragraphs=prior.paragraphs,
+                served_from_cache=True,
+                source_was_portuguese=False,
+                prompt_version=prior.prompt_version,
+                warning="A nova geração falhou; mantendo a leitura anterior.",
+            )
+        raise GenerationFailed(str(exc)) from exc
+
+    try:
+        reading = _persist_source_and_reading(
+            conn,
+            work_id=work_id,
+            chapter_id=chapter_id,
+            text=text,
+            content_hash=content_hash,
+            is_portuguese=False,
+            paragraphs=validated.paragraphs,
+            prompt_version=prompt.version,
+            glossary_updates=validated.glossary_updates,
+        )
+    except ValueError as exc:
+        # Glossary conflict that slipped past validation: treat as generation failure.
         conn.rollback()
         if prior is not None:
             return ChapterReadingResult(
@@ -210,25 +277,6 @@ def read_chapter(
             )
         raise GenerationFailed(str(exc)) from exc
 
-    # Source was written before the model call; re-apply after rollback risk.
-    store.upsert_source(
-        conn,
-        chapter_id=chapter_id,
-        text=text,
-        content_hash=content_hash,
-        is_portuguese=False,
-    )
-    reading = store.upsert_reading(
-        conn,
-        chapter_id=chapter_id,
-        paragraphs=validated.paragraphs,
-        prompt_version=prompt.version,
-        source_hash=content_hash,
-    )
-    store.apply_glossary_updates(
-        conn, work_id, _to_glossary_records(work_id, validated.glossary_updates)
-    )
-    conn.commit()
     return ChapterReadingResult(
         chapter=chapter,
         work_id=work_id,

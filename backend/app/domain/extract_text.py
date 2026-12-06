@@ -12,6 +12,10 @@ from html.parser import HTMLParser
 
 _SKIP_TAGS = frozenset(
     {
+        "head",
+        "title",
+        "meta",
+        "link",
         "script",
         "style",
         "noscript",
@@ -64,19 +68,20 @@ class _TextCollector(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _SKIP_TAGS:
-            self._skip_depth += 1
+            # Void skip tags (meta, link) never emit an end tag; counting them
+            # would leave the collector stuck in skip mode for the rest of the page.
+            if tag not in _VOID:
+                self._skip_depth += 1
             return
         if self._skip_depth:
             return
         if tag in _BLOCK_TAGS:
             self._parts.append("\n\n")
-        if tag not in _VOID and tag not in _SKIP_TAGS:
-            # Keep stack only for skip depth; non-skip open tags need endtag.
-            pass
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in _SKIP_TAGS and self._skip_depth:
-            self._skip_depth -= 1
+        if tag in _SKIP_TAGS:
+            if tag not in _VOID and self._skip_depth:
+                self._skip_depth -= 1
             return
         if self._skip_depth:
             return

@@ -138,6 +138,30 @@ def test_glossary_update_that_changes_existing_portuguese_form_is_rejected() -> 
         )
 
 
+def test_duplicate_source_form_in_the_same_answer_is_rejected() -> None:
+    payload = _ok_payload(
+        glossary=[
+            {
+                "source_form": "Rodja",
+                "portuguese_form": "Ródjia",
+                "original_shown": True,
+            },
+            {
+                "source_form": "Rodja",
+                "portuguese_form": "Ródia",
+                "original_shown": False,
+            },
+        ]
+    )
+
+    with pytest.raises(ValidationError, match="source_form"):
+        validate_model_reading(
+            json.dumps(payload, ensure_ascii=False),
+            source_paragraphs=SOURCE_PARAS,
+            existing_glossary={},
+        )
+
+
 def test_glossary_may_flip_original_shown_without_changing_form() -> None:
     payload = _ok_payload(
         glossary=[

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ApiError, readChapter } from '../api/client'
+import { ApiError, readChapter, RequestAbortedError } from '../api/client'
 import type { ChapterReading } from '../api/types'
 
 const GENERIC_ERROR = 'Algo deu errado. Tente de novo.'
@@ -10,6 +10,8 @@ function messageOf(error: unknown): string {
 
 // Reader: Portuguese paragraphs of one chapter. Navigation chrome is User Story 4;
 // this page only loads the reading and offers a return to the list.
+// AbortController cancels an in-flight GET when StrictMode remounts or the
+// chapter changes, so a discarded effect cannot start a second paid generation.
 export default function ReaderPage({
   workId,
   chapterId,
@@ -24,22 +26,22 @@ export default function ReaderPage({
   const [busy, setBusy] = useState(true)
 
   useEffect(() => {
-    let cancelled = false
+    const controller = new AbortController()
     setBusy(true)
     setError(null)
     setReading(null)
-    readChapter(workId, chapterId)
+    readChapter(workId, chapterId, controller.signal)
       .then((result) => {
-        if (!cancelled) setReading(result)
+        setReading(result)
+        setBusy(false)
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(messageOf(e))
-      })
-      .finally(() => {
-        if (!cancelled) setBusy(false)
+        if (e instanceof RequestAbortedError || controller.signal.aborted) return
+        setError(messageOf(e))
+        setBusy(false)
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [workId, chapterId])
 

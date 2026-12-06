@@ -101,6 +101,7 @@ def validate_model_reading(
         raise ValidationError("glossary must be a list")
 
     updates: list[GlossaryUpdate] = []
+    seen_in_response: dict[str, str] = {}
     for item in raw_glossary:
         if not isinstance(item, dict):
             raise ValidationError("glossary entry is not an object")
@@ -115,11 +116,14 @@ def validate_model_reading(
             raise ValidationError("glossary entry missing original_shown")
         source_form = source_form.strip()
         portuguese_form = portuguese_form.strip()
+        if source_form in seen_in_response:
+            raise ValidationError("glossary repeats a source_form in the same answer")
         existing = existing_glossary.get(source_form)
         if existing is not None and existing != portuguese_form:
             raise ValidationError(
                 "glossary update changes an existing portuguese_form"
             )
+        seen_in_response[source_form] = portuguese_form
         updates.append(
             GlossaryUpdate(
                 source_form=source_form,
