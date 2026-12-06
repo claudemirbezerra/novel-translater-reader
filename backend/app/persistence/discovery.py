@@ -1,0 +1,166 @@
+"""Persistence for Discovery, its candidates, the selection, and the sites.
+
+Functions do not commit. The caller decides where a transaction ends, so the
+title can be kept even when the search that follows it fails.
+"""
+
+import sqlite3
+import uuid
+from collections.abc import Sequence
+from datetime import datetime, timezone
+from dataclasses import dataclass, field
+
+TARGET_LANGUAGES = ("ja", "ko")
+OUTCOMES = ("single", "ambiguous", "unrecognized", "no_published_title", "empty_title")
+MAX_SITES = 10
+
+
+@dataclass(frozen=True)
+class Candidate:
+    id: str
+    original_title: str
+
+
+@dataclass(frozen=True)
+class Site:
+    rank: int
+    title: str
+    url: str
+    snippet: str | None = None
+
+
+@dataclass
+class DiscoveryRecord:
+    id: str
+    typed_title: str
+    target_language: str
+    outcome: str
+    prompt_version: str | None
+    candidates: list[Candidate] = field(default_factory=list)
+    selected_candidate_id: str | None = None
+    # True once the search for the selected candidate finished, even with no results.
+    searched: bool = False
+    sites: list[Site] = field(default_factory=list)
+
+
+def _new_id() -> str:
+    return uuid.uuid4().hex
+
+
+def create(
+    conn: sqlite3.Connection,
+    *,
+    typed_title: str,
+    target_language: str,
+    outcome: str,
+    prompt_version: str | None,
+    candidate_titles: Sequence[str] = (),
+) -> DiscoveryRecord:
+    discovery_id = _new_id()
+    conn.execute(
+        "INSERT INTO discovery (id, typed_title, target_language, outcome, prompt_version)"
+        " VALUES (?, ?, ?, ?, ?)",
+        (discovery_id, typed_title, target_language, outcome, prompt_version),
+    )
+    candidates = []
+    for title in candidate_titles:
+        candidate = Candidate(id=_new_id(), original_title=title)
+        conn.execute(
+            "INSERT INTO discovery_candidate (id, discovery_id, original_title) VALUES (?, ?, ?)",
+            (candidate.id, discovery_id, candidate.original_title),
+        )
+        candidates.append(candidate)
+    return DiscoveryRecord(
+        id=discovery_id,
+        typed_title=typed_title,
+        target_language=target_language,
+        outcome=outcome,
+        prompt_version=prompt_version,
+        candidates=candidates,
+    )
+
+
+def get(conn: sqlite3.Connection, discovery_id: str) -> DiscoveryRecord | None:
+    row = conn.execute("SELECT * FROM discovery WHERE id = ?", (discovery_id,)).fetchone()
+    if row is None:
+        return None
+    candidates = [
+        Candidate(id=r["id"], original_title=r["original_title"])
+        for r in conn.execute(
+            "SELECT id, original_title FROM discovery_candidate WHERE discovery_id = ?"
+            " ORDER BY rowid",
+            (discovery_id,),
+        )
+    ]
+    selection = conn.execute(
+        "SELECT candidate_id, searched_at FROM discovery_selection WHERE discovery_id = ?",
+        (discovery_id,),
+    ).fetchone()
+    sites = [
+        Site(rank=r["rank"], title=r["title"], url=r["url"], snippet=r["snippet"])
+        for r in conn.execute(
+            "SELECT rank, title, url, snippet FROM discovery_site WHERE discovery_id = ?"
+            " ORDER BY rank",
+            (discovery_id,),
+        )
+    ]
+    return DiscoveryRecord(
+        id=row["id"],
+        typed_title=row["typed_title"],
+        target_language=row["target_language"],
+        outcome=row["outcome"],
+        prompt_version=row["prompt_version"],
+        candidates=candidates,
+        selected_candidate_id=selection["candidate_id"] if selection else None,
+        searched=bool(selection and selection["searched_at"]),
+        sites=sites,
+    )
+
+
+def set_selection(conn: sqlite3.Connection, discovery_id: str, candidate_id: str) -> None:
+    """Record the one choice of this discovery. A new choice drops the old sites
+    and the mark that its search finished."""
+    conn.execute("DELETE FROM discovery_site WHERE discovery_id = ?", (discovery_id,))
+    conn.execute("DELETE FROM discovery_selection WHERE discovery_id = ?", (discovery_id,))
+    conn.execute(
+        "INSERT INTO discovery_selection (discovery_id, candidate_id) VALUES (?, ?)",
+        (discovery_id, candidate_id),
+    )
+
+
+def replace_sites(
+    conn: sqlite3.Connection, discovery_id: str, sites: Sequence[tuple[str, str, str | None]]
+) -> None:
+    """Store up to ten (title, url, snippet) rows, ranked in the order given.
+
+    Call this only after a successful, confirmed search: it also marks the
+    search as finished.
+    """
+    conn.execute("DELETE FROM discovery_site WHERE discovery_id = ?", (discovery_id,))
+    for rank, (title, url, snippet) in enumerate(sites[:MAX_SITES], start=1):
+        conn.execute(
+            "INSERT INTO discovery_site (discovery_id, rank, title, url, snippet)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (discovery_id, rank, title, url, snippet),
+        )
+    conn.execute(
+        "UPDATE discovery_selection SET searched_at = ? WHERE discovery_id = ?",
+        (datetime.now(timezone.utc).isoformat(), discovery_id),
+    )
+
+
+def remove_candidate(conn: sqlite3.Connection, discovery_id: str, candidate_id: str) -> None:
+    """Drop a candidate the search could not confirm.
+
+    Its selection goes with it (foreign key cascade) and so do the sites, which
+    belonged to that choice.
+    """
+    conn.execute("DELETE FROM discovery_site WHERE discovery_id = ?", (discovery_id,))
+    conn.execute(
+        "DELETE FROM discovery_candidate WHERE id = ? AND discovery_id = ?",
+        (candidate_id, discovery_id),
+    )
+
+
+def set_outcome(conn: sqlite3.Connection, discovery_id: str, outcome: str) -> None:
+    conn.execute("UPDATE discovery SET outcome = ? WHERE id = ?", (outcome, discovery_id))

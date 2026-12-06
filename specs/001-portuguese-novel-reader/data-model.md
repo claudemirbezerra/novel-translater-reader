@@ -115,6 +115,7 @@ Vale para a visita atual. Não aparece como histórico e não cria `Work`.
 |-------|--------|
 | discovery_id | Uma escolha por consulta. |
 | candidate_id | Candidata desta consulta. |
+| searched_at | Momento em que a busca desta escolha terminou com o título confirmado nos resultados orgânicos. Nulo se a busca falhou, ainda não rodou, ou o título não foi confirmado. Só uma busca nula é refeita ao repetir a mesma escolha. |
 
 ### DiscoverySite
 

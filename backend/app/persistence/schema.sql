@@ -116,10 +116,14 @@ CREATE TABLE IF NOT EXISTS discovery_candidate (
     UNIQUE (id, discovery_id)
 );
 
--- DiscoverySelection: at most one choice per discovery.
+-- DiscoverySelection: at most one choice per discovery. searched_at is set
+-- when the search for this choice finished successfully, even with zero
+-- results, so an empty answer is told apart from a failed search. It is NULL
+-- when the search failed or has not run. init_db adds it to older databases.
 CREATE TABLE IF NOT EXISTS discovery_selection (
     discovery_id TEXT PRIMARY KEY REFERENCES discovery (id) ON DELETE CASCADE,
     candidate_id TEXT NOT NULL,
+    searched_at  TEXT,
     FOREIGN KEY (candidate_id, discovery_id)
         REFERENCES discovery_candidate (id, discovery_id) ON DELETE CASCADE
 );
