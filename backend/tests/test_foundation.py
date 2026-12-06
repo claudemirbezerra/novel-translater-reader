@@ -150,6 +150,14 @@ def test_literary_prompt_covers_glossary_and_forbids_literal_translation() -> No
     assert "original_shown" in text
 
 
+def test_literary_prompt_pins_content_and_paragraph_fidelity() -> None:
+    text = load_prompt(LITERARY).text
+    assert "Reformule a construção, nunca o conteúdo. Cada frase da origem tem de aparecer na tradução." in text
+    assert "Não omita nada." in text
+    assert "Não acrescente nada." in text
+    assert "exatamente o mesmo número de parágrafos" in text
+
+
 # ----------------------------------------------------------------- fakes
 
 
