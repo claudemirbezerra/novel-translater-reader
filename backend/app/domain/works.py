@@ -35,22 +35,26 @@ class OpenedWork:
 
 
 def normalize_url(raw: str) -> str:
-    """The address the work is keyed by: trimmed, lower-case scheme and host, no fragment."""
+    """The address the work is keyed by: trimmed, lower-case scheme and host, no fragment.
+
+    An address with a user name or password is invalid: the credential would be
+    stored, listed on the shelf and sent to the host.
+    """
     text = raw.strip()
     if not text or len(text) > MAX_URL_LENGTH or any(c.isspace() or ord(c) < 32 for c in text):
-        raise InvalidUrl(text)
+        raise InvalidUrl("the address is not valid")
     try:
         parts = urlsplit(text)
         host = parts.hostname
         port = parts.port
     except ValueError as exc:
-        raise InvalidUrl(text) from exc
+        raise InvalidUrl("the address is not valid") from exc
     if parts.scheme.lower() not in ("http", "https") or not host:
-        raise InvalidUrl(text)
+        raise InvalidUrl("the address is not valid")
+    if parts.username is not None or parts.password is not None:
+        # Never stored, shown or forwarded; the message does not echo the address.
+        raise InvalidUrl("the address carries credentials")
     netloc = host.lower() if ":" not in host else f"[{host.lower()}]"
-    if parts.username is not None:
-        userinfo = parts.username + (f":{parts.password}" if parts.password is not None else "")
-        netloc = f"{userinfo}@{netloc}"
     if port is not None:
         netloc = f"{netloc}:{port}"
     return urlunsplit((parts.scheme.lower(), netloc, parts.path or "/", parts.query, ""))

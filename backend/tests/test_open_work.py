@@ -202,6 +202,9 @@ def test_a_page_without_a_chapter_sequence_is_no_chapters_and_no_work(
         "http://",
         "https:///path",
         "https://exa mple.test/x",
+        "https://user:secret@novels.test/series",
+        "https://user@novels.test/series",
+        "https://:secret@novels.test/series",
         "https://novels.test/" + "a" * 3000,
     ],
 )

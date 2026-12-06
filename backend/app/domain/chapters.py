@@ -179,7 +179,7 @@ def _shape(url: str) -> tuple[str, str, str, str]:
     parts = urlsplit(url)
     segments = [s for s in parts.path.split("/") if s]
     last = segments[-1] if segments else ""
-    parent = "/" + "/".join(_DIGITS.sub("#", s) for s in segments[:-1])
+    parent = "/" + "/".join(segments[:-1])  # kept exact: /works/100 and /works/200 differ
     form = _DIGITS.sub("#", last) if _DIGITS.search(last) else "{slug}"
     keys = ",".join(sorted(k.lower() for k, _ in parse_qsl(parts.query, keep_blank_values=True)))
     return ((parts.hostname or "").lower(), parent, form, keys)
@@ -218,7 +218,7 @@ def _dedupe(anchors: list[_Anchor]) -> list[_Anchor]:
 
 
 def _segments(path: str) -> list[str]:
-    return [_DIGITS.sub("#", s) for s in path.split("/") if s]
+    return [s for s in path.split("/") if s]
 
 
 def _under_page(members: list[_Anchor], base_url: str) -> bool:

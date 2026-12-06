@@ -170,3 +170,22 @@ def test_a_numbered_cluster_under_the_submitted_page_beats_one_elsewhere() -> No
 def test_an_unrelated_numbered_cluster_is_still_used_when_it_is_the_only_one() -> None:
     # The list may live on another path of the same site (or a mirror after a redirect).
     assert titles(_links("/read/", "Scene", (1, 2, 3))) == ["Scene 1", "Scene 2", "Scene 3"]
+
+
+def test_chapters_of_two_works_with_numeric_ids_are_never_mixed() -> None:
+    mine = _links("/works/100/chapter-", "Mine", (1, 2))
+    theirs = _links("/works/200/chapter-", "Theirs", (1, 2, 3))
+
+    # The submitted page is work 100, whichever list comes first and whichever is bigger.
+    page = "https://novels.test/works/100"
+    assert [c.title for c in extract_chapter_links(theirs + mine, page)] == ["Mine 1", "Mine 2"]
+    assert [c.title for c in extract_chapter_links(mine + theirs, page)] == ["Mine 1", "Mine 2"]
+
+
+def test_a_cluster_never_spans_two_numeric_folders() -> None:
+    a = _links("/works/100/chapter-", "A", (1, 2))
+    b = _links("/works/200/chapter-", "B", (1, 2))
+
+    got = [c.title for c in extract_chapter_links(a + b, "https://novels.test/elsewhere")]
+
+    assert got in (["A 1", "A 2"], ["B 1", "B 2"])
