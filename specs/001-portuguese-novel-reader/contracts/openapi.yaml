@@ -227,6 +227,8 @@ components:
             - chapter_empty
             - not_found
             - conflict
+            - invalid_request
+            - internal_error
         message:
           type: string
     Preferences:

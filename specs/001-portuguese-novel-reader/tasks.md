@@ -41,13 +41,13 @@ description: "Task list for the Portuguese novel reader"
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T005 Create the SQLite schema in `backend/app/persistence/schema.sql` for ReaderPreference, Work, Chapter, ChapterSource, Reading, GlossaryEntry, ReadingPosition, Discovery, DiscoveryCandidate, DiscoverySelection, and DiscoverySite, using the field rules in `specs/001-portuguese-novel-reader/data-model.md`
-- [ ] T006 [P] Add the versioned chapter prompt in `backend/app/prompts/literary_pt_v1.md` and the separate title prompt in `backend/app/prompts/title_identify_v1.md`, whose JSON outcome is only `single`, `ambiguous`, `unrecognized`, or `no_published_title`
-- [ ] T007 [P] Define the Llm, WebSearch, PageFetch, and LanguageId ports in `backend/app/providers/ports.py`
-- [ ] T008 [P] Add in-memory fakes with no network in `backend/app/providers/fakes.py`
-- [ ] T009 Create the FastAPI app, JSON errors `{code, message}`, and CORS restricted to `FRONTEND_ORIGINS` (default `http://localhost:5173`) in `backend/app/main.py`
-- [ ] T010 [P] Add the app shell and an API client that calls only the backend in `frontend/src/main.tsx` and `frontend/src/api/client.ts`
-- [ ] T011 Add a pytest fixture with temporary SQLite and the fakes from `backend/app/providers/fakes.py` in `backend/tests/conftest.py`
+- [X] T005 Create the SQLite schema in `backend/app/persistence/schema.sql` for ReaderPreference, Work, Chapter, ChapterSource, Reading, GlossaryEntry, ReadingPosition, Discovery, DiscoveryCandidate, DiscoverySelection, and DiscoverySite, using the field rules in `specs/001-portuguese-novel-reader/data-model.md`
+- [X] T006 [P] Add the versioned chapter prompt in `backend/app/prompts/literary_pt_v1.md` and the separate title prompt in `backend/app/prompts/title_identify_v1.md`, whose JSON outcome is only `single`, `ambiguous`, `unrecognized`, or `no_published_title`
+- [X] T007 [P] Define the Llm, WebSearch, PageFetch, and LanguageId ports in `backend/app/providers/ports.py`
+- [X] T008 [P] Add in-memory fakes with no network in `backend/app/providers/fakes.py`
+- [X] T009 Create the FastAPI app, JSON errors `{code, message}`, and CORS restricted to `FRONTEND_ORIGINS` (default `http://localhost:5173`) in `backend/app/main.py`
+- [X] T010 [P] Add the app shell and an API client that calls only the backend in `frontend/src/main.tsx` and `frontend/src/api/client.ts`
+- [X] T011 Add a pytest fixture with temporary SQLite and the fakes from `backend/app/providers/fakes.py` in `backend/tests/conftest.py`
 
 **Checkpoint**: Foundation ready - user story implementation can now begin in parallel
 

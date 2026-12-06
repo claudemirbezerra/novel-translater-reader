@@ -8,6 +8,11 @@ dependencies = [
     "pydantic-settings>=2.16.4",
 ]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-p no:cacheprovider"
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
