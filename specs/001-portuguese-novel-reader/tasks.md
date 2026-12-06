@@ -87,16 +87,16 @@ description: "Task list for the Portuguese novel reader"
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T019 [P] [US2] Add failing tests for chapter order, `no_chapters`, `invalid_url`, `unreachable`, and `already_existed` in `backend/tests/test_open_work.py`
-- [ ] T020 [P] [US2] Add a failing shelf and chapter-list test in `frontend/tests/ChaptersPage.test.tsx`
+- [X] T019 [P] [US2] Add failing tests for chapter order, `no_chapters`, `invalid_url`, `unreachable`, and `already_existed` in `backend/tests/test_open_work.py`
+- [X] T020 [P] [US2] Add a failing shelf and chapter-list test in `frontend/tests/ChaptersPage.test.tsx`
 
 ### Implementation for User Story 2
 
-- [ ] T021 [P] [US2] Persist Work and Chapter in `backend/app/persistence/works.py` with `source_url` unique, `order_index` an integer from 0 unique within the work, and no Work row for an invalid, unreachable, or chapter-less page
-- [ ] T022 [P] [US2] Fetch only the submitted page, with a proper User-Agent and a delay between requests to the same host, in `backend/app/providers/fetch.py`
-- [ ] T023 [US2] Extract chapter links in document order and drop mailto, javascript, empty anchors, and site chrome in `backend/app/domain/chapters.py`, without inventing a chapter from the page body
-- [ ] T024 [US2] Implement `POST /api/works`, `GET /api/works`, and `GET /api/works/{work_id}` in `backend/app/api/works.py`
-- [ ] T025 [US2] Build the chapter list and shelf in `frontend/src/pages/ChaptersPage.tsx`
+- [X] T021 [P] [US2] Persist Work and Chapter in `backend/app/persistence/works.py` with `source_url` unique, `order_index` an integer from 0 unique within the work, and no Work row for an invalid, unreachable, or chapter-less page
+- [X] T022 [P] [US2] Fetch only the submitted page, with a proper User-Agent and a delay between requests to the same host, in `backend/app/providers/fetch.py`
+- [X] T023 [US2] Extract chapter links in document order and drop mailto, javascript, empty anchors, and site chrome in `backend/app/domain/chapters.py`, without inventing a chapter from the page body
+- [X] T024 [US2] Implement `POST /api/works`, `GET /api/works`, and `GET /api/works/{work_id}` in `backend/app/api/works.py`
+- [X] T025 [US2] Build the chapter list and shelf in `frontend/src/pages/ChaptersPage.tsx`
 
 **Checkpoint**: User Stories 1 and 2 both work independently
 

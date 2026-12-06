@@ -1,0 +1,113 @@
+"""Persistence for Work and Chapter.
+
+A work is one row per ``source_url``; its chapters keep the order in which the
+links appeared on the page (``order_index`` from 0, unique inside the work).
+
+Functions do not commit. ``create`` inserts the work and every chapter in the
+caller's transaction, so a failure leaves no work behind.
+"""
+
+import sqlite3
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+
+@dataclass(frozen=True)
+class NewChapter:
+    title: str
+    source_url: str
+
+
+@dataclass(frozen=True)
+class ChapterRecord:
+    id: str
+    title: str
+    order_index: int
+    source_url: str
+
+
+@dataclass(frozen=True)
+class WorkSummaryRecord:
+    id: str
+    source_url: str
+
+
+@dataclass
+class WorkRecord:
+    id: str
+    source_url: str
+    created_at: str
+    chapters: list[ChapterRecord] = field(default_factory=list)
+
+
+def _new_id() -> str:
+    return uuid.uuid4().hex
+
+
+def create(conn: sqlite3.Connection, source_url: str, chapters: Sequence[NewChapter]) -> WorkRecord:
+    """Insert a work and its chapters. Raises ``sqlite3.IntegrityError`` if the URL exists."""
+    work = WorkRecord(
+        id=_new_id(),
+        source_url=source_url,
+        created_at=datetime.now(timezone.utc).isoformat(),
+    )
+    conn.execute(
+        "INSERT INTO work (id, source_url, created_at) VALUES (?, ?, ?)",
+        (work.id, work.source_url, work.created_at),
+    )
+    for order_index, new in enumerate(chapters):
+        record = ChapterRecord(
+            id=_new_id(), title=new.title, order_index=order_index, source_url=new.source_url
+        )
+        conn.execute(
+            "INSERT INTO chapter (id, work_id, source_url, title, order_index)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (record.id, work.id, record.source_url, record.title, record.order_index),
+        )
+        work.chapters.append(record)
+    return work
+
+
+def _chapters(conn: sqlite3.Connection, work_id: str) -> list[ChapterRecord]:
+    rows = conn.execute(
+        "SELECT id, title, order_index, source_url FROM chapter"
+        " WHERE work_id = ? ORDER BY order_index",
+        (work_id,),
+    ).fetchall()
+    return [
+        ChapterRecord(
+            id=r["id"], title=r["title"], order_index=r["order_index"], source_url=r["source_url"]
+        )
+        for r in rows
+    ]
+
+
+def _work(conn: sqlite3.Connection, row: sqlite3.Row | None) -> WorkRecord | None:
+    if row is None:
+        return None
+    return WorkRecord(
+        id=row["id"],
+        source_url=row["source_url"],
+        created_at=row["created_at"],
+        chapters=_chapters(conn, row["id"]),
+    )
+
+
+def get(conn: sqlite3.Connection, work_id: str) -> WorkRecord | None:
+    row = conn.execute("SELECT * FROM work WHERE id = ?", (work_id,)).fetchone()
+    return _work(conn, row)
+
+
+def find_by_url(conn: sqlite3.Connection, source_url: str) -> WorkRecord | None:
+    row = conn.execute("SELECT * FROM work WHERE source_url = ?", (source_url,)).fetchone()
+    return _work(conn, row)
+
+
+def list_all(conn: sqlite3.Connection) -> list[WorkSummaryRecord]:
+    """The shelf, most recently opened first."""
+    rows = conn.execute(
+        "SELECT id, source_url FROM work ORDER BY created_at DESC, rowid DESC"
+    ).fetchall()
+    return [WorkSummaryRecord(id=r["id"], source_url=r["source_url"]) for r in rows]

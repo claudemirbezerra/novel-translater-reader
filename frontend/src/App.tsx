@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import AppMenu from './components/AppMenu'
 import type { View } from './components/AppMenu'
+import ChaptersPage from './pages/ChaptersPage'
 import DiscoverPage from './pages/DiscoverPage'
 
 // App shell: title, the two-item menu, and the page of the chosen destination.
@@ -17,10 +18,7 @@ function App() {
         {view === 'discover' ? (
           <DiscoverPage />
         ) : (
-          <section>
-            <h2>Capítulos</h2>
-            <p>Esta área chega na próxima etapa.</p>
-          </section>
+          <ChaptersPage />
         )}
       </main>
     </div>

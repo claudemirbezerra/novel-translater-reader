@@ -1,0 +1,145 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+import { ApiError, getWork, listWorks, openWork } from '../api/client'
+import type { Work, WorkSummary } from '../api/types'
+
+const GENERIC_ERROR = 'Algo deu errado. Tente de novo.'
+
+function messageOf(error: unknown): string {
+  return error instanceof ApiError ? error.message : GENERIC_ERROR
+}
+
+// Capítulos: the shelf of works already opened, the address form, and the chapter
+// list of one work in page order. Only the backend API is called (constitution, V).
+export default function ChaptersPage() {
+  const [shelf, setShelf] = useState<WorkSummary[] | null>(null)
+  const [shelfError, setShelfError] = useState<string | null>(null)
+  const [url, setUrl] = useState('')
+  const [work, setWork] = useState<Work | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    listWorks()
+      .then((works) => {
+        if (cancelled) return
+        // A work opened while this request was pending is newer than the response.
+        setShelf((current) => [
+          ...(current ?? []).filter((c) => !works.some((w) => w.id === c.id)),
+          ...works,
+        ])
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setShelfError(messageOf(e))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    setNotice(null)
+    setWork(null)
+    const address = url.trim()
+    if (!address) {
+      setError('Informe o endereço da página da novel.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const opened = await openWork(address)
+      setWork(opened)
+      setShelf((current) =>
+        (current ?? []).some((w) => w.id === opened.id)
+          ? current
+          : [{ id: opened.id, source_url: opened.source_url }, ...(current ?? [])],
+      )
+      if (opened.already_existed) setNotice('Esta obra já estava na prateleira.')
+    } catch (e) {
+      setError(messageOf(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function onPick(workId: string) {
+    setNotice(null)
+    setWork(null)
+    setBusy(true)
+    setError(null)
+    try {
+      setWork(await getWork(workId))
+    } catch (e) {
+      setError(messageOf(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const chapters = work ? [...work.chapters].sort((a, b) => a.order_index - b.order_index) : []
+
+  return (
+    <section className="chapters">
+      <h2>Capítulos</h2>
+      <form onSubmit={onSubmit} noValidate>
+        <label>
+          Endereço da novel
+          <input
+            type="text"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://…"
+          />
+        </label>
+        <button type="submit" disabled={busy} aria-busy={busy}>
+          {busy ? 'Abrindo…' : 'Abrir'}
+        </button>
+      </form>
+
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+
+      <h3>Prateleira</h3>
+      {/* The warning stays: after a failed load the shelf only knows the works opened since. */}
+      {shelfError && <p role="alert">{shelfError}</p>}
+      {shelf === null ? (
+        !shelfError && <p>Carregando…</p>
+      ) : shelf.length === 0 ? (
+        !shelfError && <p>Nenhuma obra aberta ainda.</p>
+      ) : (
+        <ul className="shelf" aria-label="Prateleira">
+          {shelf.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                disabled={busy}
+                aria-current={item.id === work?.id ? 'true' : undefined}
+                onClick={() => void onPick(item.id)}
+              >
+                {item.source_url}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {work && (
+        <div className="result">
+          <h3>Capítulos da obra</h3>
+          <ol className="chapter-list" aria-label="Capítulos da obra">
+            {chapters.map((chapter) => (
+              <li key={chapter.id}>{chapter.title}</li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </section>
+  )
+}
