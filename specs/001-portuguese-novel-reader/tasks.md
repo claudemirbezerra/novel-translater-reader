@@ -28,10 +28,10 @@ description: "Task list for the Portuguese novel reader"
 
 **Purpose**: Project initialization and basic structure
 
-- [ ] T001 Create `backend/app/api/`, `backend/app/domain/`, `backend/app/persistence/`, `backend/app/providers/`, `backend/app/prompts/`, `backend/tests/`, `frontend/src/pages/`, `frontend/src/components/`, `frontend/src/api/`, and `frontend/tests/` as specified in `specs/001-portuguese-novel-reader/plan.md`
-- [ ] T002 Add FastAPI, uvicorn, httpx, pydantic-settings, and pytest dependencies in `backend/pyproject.toml`
-- [ ] T003 [P] Add the React, TypeScript, and Vite app with dev server port 5173 in `frontend/package.json`, `frontend/tsconfig.json`, and `frontend/vite.config.ts`
-- [ ] T004 [P] Add `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `SEARCH_API_URL`, `SEARCH_API_KEY`, and `FRONTEND_ORIGINS=http://localhost:5173` to `.env.example`, and ignore `.env` in `.gitignore`
+- [X] T001 Create `backend/app/api/`, `backend/app/domain/`, `backend/app/persistence/`, `backend/app/providers/`, `backend/app/prompts/`, `backend/tests/`, `frontend/src/pages/`, `frontend/src/components/`, `frontend/src/api/`, and `frontend/tests/` as specified in `specs/001-portuguese-novel-reader/plan.md`
+- [X] T002 Add FastAPI, uvicorn, httpx, pydantic-settings, and pytest dependencies in `backend/pyproject.toml`
+- [X] T003 [P] Add the React, TypeScript, and Vite app with dev server port 5173 in `frontend/package.json`, `frontend/tsconfig.json`, and `frontend/vite.config.ts`
+- [X] T004 [P] Add `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `SEARCH_API_URL`, `SEARCH_API_KEY`, and `FRONTEND_ORIGINS=http://localhost:5173` to `.env.example`, and ignore `.env` in `.gitignore`
 
 ---
 
