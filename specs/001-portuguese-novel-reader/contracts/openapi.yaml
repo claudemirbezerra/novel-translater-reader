@@ -1,0 +1,392 @@
+openapi: 3.0.3
+info:
+  title: Leitor de novels
+  version: 0.1.0
+  description: |
+    Contrato entre o cliente e o backend neste instalador.
+    Descobrir novel não cria obra e não abre os sites.
+    Capítulos só nascem de um endereço informado em Capítulos.
+servers:
+  - url: http://127.0.0.1:8000
+paths:
+  /api/preferences:
+    get:
+      operationId: getPreferences
+      summary: Tema claro ou noturno deste leitor.
+      responses:
+        "200":
+          description: Tema atual.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Preferences"
+    put:
+      operationId: putPreferences
+      summary: Grava o tema sem mover a posição de leitura.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Preferences"
+      responses:
+        "200":
+          description: Tema gravado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Preferences"
+  /api/discoveries:
+    post:
+      operationId: createDiscovery
+      summary: Identifica o título original e, se houver uma só novel, busca os sites.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiscoveryRequest"
+      responses:
+        "200":
+          description: |
+            Resultado da visita. `empty_title`, `unrecognized` e
+            `no_published_title` não trazem sites. `ambiguous` traz
+            candidatas e sites vazios. `single` traz o título e os sites,
+            ou `search_error` se a busca falhar.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Discovery"
+  /api/discoveries/{discovery_id}/selection:
+    post:
+      operationId: selectDiscoveryCandidate
+      summary: Escolhe uma novel e só então busca os sites dela.
+      parameters:
+        - $ref: "#/components/parameters/DiscoveryId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SelectionRequest"
+      responses:
+        "200":
+          description: Consulta com a novel escolhida e os sites, ou `search_error`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Discovery"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: A candidata não pertence a esta consulta, ou a consulta não está `ambiguous`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/works:
+    get:
+      operationId: listWorks
+      summary: Prateleira, cada obra com a própria posição.
+      responses:
+        "200":
+          description: Obras já abertas.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WorkSummary"
+    post:
+      operationId: openWork
+      summary: Abre a página informada e lista os capítulos na ordem dela.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenWorkRequest"
+      responses:
+        "200":
+          description: Obra nova ou a mesma obra, se o endereço já existia.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Work"
+        "422":
+          description: Endereço inválido ou página sem capítulos. Nenhuma obra é criada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: Página inacessível. Nenhuma obra é criada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/works/{work_id}:
+    get:
+      operationId: getWork
+      summary: Obra, capítulos em ordem e posição.
+      parameters:
+        - $ref: "#/components/parameters/WorkId"
+      responses:
+        "200":
+          description: Obra.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Work"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/works/{work_id}/chapters/{chapter_id}:
+    get:
+      operationId: readChapter
+      summary: Leitura em português do capítulo, do cache ou gerada agora.
+      parameters:
+        - $ref: "#/components/parameters/WorkId"
+        - $ref: "#/components/parameters/ChapterId"
+      responses:
+        "200":
+          description: |
+            Parágrafos da leitura. `served_from_cache` é verdadeiro quando
+            fonte e versão do prompt não mudaram. `warning` aparece quando
+            a geração nova falhou e a leitura anterior foi mantida.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChapterReading"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          description: Capítulo sem texto legível e sem leitura anterior.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/works/{work_id}/position:
+    put:
+      operationId: savePosition
+      summary: Grava capítulo e parágrafo atuais.
+      parameters:
+        - $ref: "#/components/parameters/WorkId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Position"
+      responses:
+        "200":
+          description: Posição gravada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Position"
+        "404":
+          $ref: "#/components/responses/Error"
+components:
+  parameters:
+    WorkId:
+      name: work_id
+      in: path
+      required: true
+      schema:
+        type: string
+    ChapterId:
+      name: chapter_id
+      in: path
+      required: true
+      schema:
+        type: string
+    DiscoveryId:
+      name: discovery_id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    Error:
+      description: Recurso ausente ou erro descrito em `code`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum:
+            - invalid_url
+            - unreachable
+            - no_chapters
+            - chapter_empty
+            - not_found
+            - conflict
+            - invalid_request
+            - internal_error
+        message:
+          type: string
+    Preferences:
+      type: object
+      required: [theme]
+      properties:
+        theme:
+          type: string
+          enum: [light, night]
+    DiscoveryRequest:
+      type: object
+      required: [title, target_language]
+      properties:
+        title:
+          type: string
+          description: Título em inglês ou português. Vazio é `empty_title`.
+        target_language:
+          type: string
+          enum: [ja, ko]
+    SelectionRequest:
+      type: object
+      required: [candidate_id]
+      properties:
+        candidate_id:
+          type: string
+    DiscoveryCandidate:
+      type: object
+      required: [id, original_title]
+      properties:
+        id:
+          type: string
+        original_title:
+          type: string
+    Site:
+      type: object
+      required: [rank, title, url]
+      properties:
+        rank:
+          type: integer
+          minimum: 1
+          maximum: 10
+        title:
+          type: string
+        url:
+          type: string
+        snippet:
+          type: string
+    SearchError:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+    Discovery:
+      type: object
+      required: [id, target_language, outcome, candidates, sites]
+      properties:
+        id:
+          type: string
+        target_language:
+          type: string
+          enum: [ja, ko]
+        outcome:
+          type: string
+          enum: [single, ambiguous, unrecognized, no_published_title, empty_title]
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiscoveryCandidate"
+        selected_candidate_id:
+          type: string
+          nullable: true
+        sites:
+          type: array
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/Site"
+        search_error:
+          $ref: "#/components/schemas/SearchError"
+    OpenWorkRequest:
+      type: object
+      required: [source_url]
+      properties:
+        source_url:
+          type: string
+    ChapterSummary:
+      type: object
+      required: [id, title, order_index]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        order_index:
+          type: integer
+          minimum: 0
+    Position:
+      type: object
+      required: [chapter_id, paragraph_index]
+      properties:
+        chapter_id:
+          type: string
+        paragraph_index:
+          type: integer
+          minimum: 0
+    WorkSummary:
+      type: object
+      required: [id, source_url]
+      properties:
+        id:
+          type: string
+        source_url:
+          type: string
+        position:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Position"
+    Work:
+      type: object
+      required: [id, source_url, already_existed, chapters]
+      properties:
+        id:
+          type: string
+        source_url:
+          type: string
+        already_existed:
+          type: boolean
+        chapters:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChapterSummary"
+        position:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Position"
+    ChapterReading:
+      type: object
+      required: [id, work_id, title, order_index, paragraphs, served_from_cache, source_was_portuguese]
+      properties:
+        id:
+          type: string
+        work_id:
+          type: string
+        title:
+          type: string
+        order_index:
+          type: integer
+        paragraphs:
+          type: array
+          items:
+            type: string
+        served_from_cache:
+          type: boolean
+        source_was_portuguese:
+          type: boolean
+        prompt_version:
+          type: string
+          nullable: true
+        warning:
+          type: string
+          nullable: true

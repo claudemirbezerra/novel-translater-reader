@@ -1,0 +1,96 @@
+// Types mirror specs/001-portuguese-novel-reader/contracts/openapi.yaml.
+// Change this file only together with the contract.
+
+export type ErrorCode =
+  | 'invalid_url'
+  | 'unreachable'
+  | 'no_chapters'
+  | 'chapter_empty'
+  | 'not_found'
+  | 'conflict'
+  | 'invalid_request'
+  | 'internal_error'
+
+export interface ApiErrorBody {
+  code: ErrorCode
+  message: string
+}
+
+export type Theme = 'light' | 'night'
+
+export interface Preferences {
+  theme: Theme
+}
+
+export type TargetLanguage = 'ja' | 'ko'
+
+export type DiscoveryOutcome =
+  | 'single'
+  | 'ambiguous'
+  | 'unrecognized'
+  | 'no_published_title'
+  | 'empty_title'
+
+export interface DiscoveryRequest {
+  title: string
+  target_language: TargetLanguage
+}
+
+export interface DiscoveryCandidate {
+  id: string
+  original_title: string
+}
+
+export interface Site {
+  rank: number
+  title: string
+  url: string
+  snippet?: string
+}
+
+export interface Discovery {
+  id: string
+  target_language: TargetLanguage
+  outcome: DiscoveryOutcome
+  candidates: DiscoveryCandidate[]
+  selected_candidate_id?: string | null
+  sites: Site[]
+  search_error?: { message: string }
+}
+
+export interface Position {
+  chapter_id: string
+  paragraph_index: number
+}
+
+export interface ChapterSummary {
+  id: string
+  title: string
+  order_index: number
+}
+
+export interface WorkSummary {
+  id: string
+  source_url: string
+  position?: Position | null
+}
+
+export interface Work {
+  id: string
+  source_url: string
+  already_existed: boolean
+  chapters: ChapterSummary[]
+  position?: Position | null
+}
+
+export interface ChapterReading {
+  id: string
+  work_id: string
+  title: string
+  order_index: number
+  paragraphs: string[]
+  served_from_cache: boolean
+  source_was_portuguese: boolean
+  prompt_version?: string | null
+  warning?: string | null
+}
