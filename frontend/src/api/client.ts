@@ -27,9 +27,16 @@ export class ApiError extends Error {
   }
 }
 
+export class RequestAbortedError extends Error {
+  constructor() {
+    super('request aborted')
+    this.name = 'RequestAbortedError'
+  }
+}
+
 async function request<T>(
   path: string,
-  init: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown } = {},
+  init: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
   if (!path.startsWith('/api/')) {
     throw new Error(`API paths must start with /api/: ${path}`)
@@ -41,8 +48,16 @@ async function request<T>(
       method: init.method ?? 'GET',
       headers: init.body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      signal: init.signal,
     })
-  } catch {
+  } catch (error) {
+    if (
+      init.signal?.aborted ||
+      (error instanceof DOMException && error.name === 'AbortError') ||
+      (error instanceof Error && error.name === 'AbortError')
+    ) {
+      throw new RequestAbortedError()
+    }
     throw new ApiError(0, 'network_error', 'Não foi possível falar com o servidor.')
   }
 
@@ -80,8 +95,8 @@ export const openWork = (sourceUrl: string) =>
 
 export const getWork = (workId: string) => request<Work>(`/api/works/${id(workId)}`)
 
-export const readChapter = (workId: string, chapterId: string) =>
-  request<ChapterReading>(`/api/works/${id(workId)}/chapters/${id(chapterId)}`)
+export const readChapter = (workId: string, chapterId: string, signal?: AbortSignal) =>
+  request<ChapterReading>(`/api/works/${id(workId)}/chapters/${id(chapterId)}`, { signal })
 
 export const savePosition = (workId: string, position: Position) =>
   request<Position>(`/api/works/${id(workId)}/position`, { method: 'PUT', body: position })

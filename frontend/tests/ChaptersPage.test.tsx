@@ -1,8 +1,8 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, getWork, listWorks, openWork } from '../src/api/client'
-import type { Work, WorkSummary } from '../src/api/types'
+import { ApiError, getWork, listWorks, openWork, readChapter } from '../src/api/client'
+import type { ChapterReading, Work, WorkSummary } from '../src/api/types'
 import ChaptersPage from '../src/pages/ChaptersPage'
 
 vi.mock('../src/api/client', async (importOriginal) => ({
@@ -10,11 +10,13 @@ vi.mock('../src/api/client', async (importOriginal) => ({
   listWorks: vi.fn(),
   openWork: vi.fn(),
   getWork: vi.fn(),
+  readChapter: vi.fn(),
 }))
 
 const list = vi.mocked(listWorks)
 const open = vi.mocked(openWork)
 const get = vi.mocked(getWork)
+const read = vi.mocked(readChapter)
 
 const URL_A = 'https://novels.test/series/rodya-the-hammer'
 const URL_B = 'https://novels.test/series/other'
@@ -51,10 +53,24 @@ async function submit(user: ReturnType<typeof userEvent.setup>, url: string) {
   await user.click(screen.getByRole('button', { name: 'Abrir' }))
 }
 
+function reading(): ChapterReading {
+  return {
+    id: 'c1',
+    work_id: 'w1',
+    title: 'Capítulo um',
+    order_index: 0,
+    paragraphs: ['Ródjia entrou na forja.'],
+    served_from_cache: false,
+    source_was_portuguese: false,
+    prompt_version: 'literary_pt_v1',
+  }
+}
+
 beforeEach(() => {
   list.mockReset()
   open.mockReset()
   get.mockReset()
+  read.mockReset()
 })
 
 describe('shelf', () => {
@@ -199,6 +215,27 @@ describe('opening an address', () => {
 
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Capítulos da obra' })).not.toBeInTheDocument()
+  })
+})
+
+describe('opening a chapter to read', () => {
+  it('opens the reader from a chapter button and returns to the list', async () => {
+    const user = await renderPage([])
+    open.mockResolvedValue(work())
+    read.mockResolvedValue(reading())
+    await submit(user, URL_A)
+    await screen.findByRole('list', { name: 'Capítulos da obra' })
+
+    await user.click(screen.getByRole('button', { name: 'Capítulo um' }))
+
+    expect(read).toHaveBeenCalledWith('w1', 'c1', expect.any(AbortSignal))
+    expect(await screen.findByText('Ródjia entrou na forja.')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Capítulos da obra' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /voltar à lista/i }))
+
+    expect(await screen.findByRole('list', { name: 'Capítulos da obra' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Capítulo um' })).toBeInTheDocument()
   })
 })
 
