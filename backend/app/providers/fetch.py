@@ -8,9 +8,9 @@ The address comes from the reader, so it is not trusted: every destination,
 including each redirect hop (followed here, not by the HTTP client), must
 resolve only to public addresses. Loopback, private, link-local (cloud metadata
 included), carrier-grade NAT and other reserved ranges are refused before any
-request is sent. The name is resolved once to check it and again by the HTTP
-client to connect, so a DNS answer that changes in between (rebinding) is not
-covered; that needs a pinned-address transport if the app is ever exposed.
+request is sent. The name is resolved once per hop and the request is sent to that checked
+address (Host header and TLS name kept), so a DNS answer that changes between
+the check and the connection (rebinding) is never used.
 """
 
 import codecs
@@ -20,7 +20,8 @@ import socket
 import threading
 import time
 from collections.abc import Callable
-from urllib.parse import urljoin, urlsplit
+from dataclasses import dataclass
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
@@ -76,6 +77,16 @@ def _decode(body: bytes, content_type: str) -> str:
     return body.decode(charset or "utf-8", errors="replace")
 
 
+@dataclass(frozen=True)
+class _Pinned:
+    """One request, aimed at the address that was checked."""
+
+    host: str  # lower-case name, for spacing requests per host
+    url: str  # the same path and query, on the checked address
+    host_header: str  # what the origin must see as Host
+    tls_name: str | None  # the name the certificate is verified against (https only)
+
+
 class HttpPageFetch:
     def __init__(
         self,
@@ -106,11 +117,12 @@ class HttpPageFetch:
         if slot > now:
             self._sleep(slot - now)
 
-    def _check_destination(self, url: str) -> str:
-        """The lower-case host of ``url``, or ``FetchError`` if it may not be requested."""
+    def _pin(self, url: str) -> _Pinned:
+        """Resolve ``url`` once, require public addresses, and aim the request at one of them."""
         try:
             parts = urlsplit(url)
             host = parts.hostname
+            port = parts.port
         except ValueError as exc:
             raise FetchError("the address is not valid") from exc
         if parts.scheme not in ("http", "https") or not host:
@@ -121,18 +133,33 @@ class HttpPageFetch:
             raise FetchError("the host could not be resolved") from exc
         if not addresses or not all(_is_public(a) for a in addresses):
             raise FetchError("the host is not a public address")
-        return host.lower()
+
+        address = addresses[0].split("%", 1)[0]
+        suffix = f":{port}" if port is not None else ""
+        target = f"[{address}]" if ":" in address else address
+        label = f"[{host.lower()}]" if ":" in host else host.lower()
+        return _Pinned(
+            host=host.lower(),
+            url=urlunsplit((parts.scheme, target + suffix, parts.path, parts.query, "")),
+            host_header=label + suffix,
+            tls_name=host if parts.scheme == "https" else None,
+        )
 
     def fetch(self, url: str) -> FetchedPage:
         current = url
         for _ in range(MAX_REDIRECTS + 1):
-            host = self._check_destination(current)
-            self._wait_turn(host)
+            pinned = self._pin(current)
+            self._wait_turn(pinned.host)
             try:
                 with self._client.stream(
                     "GET",
-                    current,
-                    headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
+                    pinned.url,
+                    headers={
+                        "User-Agent": USER_AGENT,
+                        "Accept": "text/html,application/xhtml+xml",
+                        "Host": pinned.host_header,
+                    },
+                    extensions={"sni_hostname": pinned.tls_name} if pinned.tls_name else None,
                     follow_redirects=False,
                 ) as response:
                     if response.status_code in _REDIRECT_STATUSES:

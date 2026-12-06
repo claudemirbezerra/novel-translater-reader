@@ -295,7 +295,7 @@ def test_a_redirect_to_a_blocked_destination_is_not_followed(location: str) -> N
     with pytest.raises(FetchError):
         fetch.fetch("https://novels.test/a")
 
-    assert [str(r.url) for r in seen] == ["https://novels.test/a"]  # the second hop is never sent
+    assert [original(r) for r in seen] == ["https://novels.test/a"]  # the second hop is never sent
 
 
 def test_a_redirect_to_a_host_that_resolves_privately_is_not_followed() -> None:
@@ -327,7 +327,7 @@ def test_a_chain_of_public_redirects_is_followed_to_the_last_page() -> None:
 
     assert page.url == "https://other.test/c"
     assert page.html == "<p>end</p>"
-    assert [str(r.url) for r in seen] == [
+    assert [original(r) for r in seen] == [
         "https://novels.test/a",
         "https://novels.test/b",
         "https://other.test/c",
@@ -354,3 +354,84 @@ def test_a_redirect_without_a_location_is_a_fetch_error() -> None:
 
     with pytest.raises(FetchError):
         fetch.fetch("https://novels.test/a")
+
+
+# ------------------------------------------------- one resolution, pinned
+
+
+def original(request: httpx.Request) -> str:
+    """The address the adapter meant, from the Host header it kept."""
+    path = request.url.raw_path.decode()
+    return f"{request.url.scheme}://{request.headers['host']}{path}"
+
+
+def test_the_request_goes_to_the_address_that_was_checked() -> None:
+    resolved: list[str] = []
+
+    def resolver(host: str) -> list[str]:
+        resolved.append(host)
+        return [PUBLIC_IP]
+
+    fetch, seen, _ = adapter(lambda r: html_ok(), resolver=resolver)
+
+    fetch.fetch("https://novels.test/series/x?a=1")
+
+    assert resolved == ["novels.test"]  # one resolution, used for the check and the connection
+    request = seen[0]
+    assert request.url.host == PUBLIC_IP
+    assert request.url.scheme == "https"
+    assert request.url.raw_path == b"/series/x?a=1"
+    assert request.headers["host"] == "novels.test"
+    assert request.extensions["sni_hostname"] == "novels.test"
+
+
+def test_a_dns_answer_that_changes_after_the_check_is_never_used() -> None:
+    answers = iter([[PUBLIC_IP], ["127.0.0.1"], ["127.0.0.1"]])
+    fetch, seen, _ = adapter(lambda r: html_ok(), resolver=lambda host: next(answers))
+
+    fetch.fetch("https://rebinding.test/a")
+
+    assert [r.url.host for r in seen] == [PUBLIC_IP]
+
+
+def test_a_non_default_port_is_kept_in_the_connection_and_the_host_header() -> None:
+    fetch, seen, _ = adapter(lambda r: html_ok())
+
+    fetch.fetch("http://novels.test:8080/a")
+
+    assert seen[0].url.host == PUBLIC_IP
+    assert seen[0].url.port == 8080
+    assert seen[0].headers["host"] == "novels.test:8080"
+
+
+def test_an_ipv6_address_is_pinned_too() -> None:
+    fetch, seen, _ = adapter(lambda r: html_ok(), resolver=lambda host: ["2606:2800:220:1::1"])
+
+    fetch.fetch("https://novels.test/a")
+
+    assert seen[0].url.host == "2606:2800:220:1::1"
+    assert seen[0].headers["host"] == "novels.test"
+
+
+def test_each_redirect_hop_is_resolved_and_pinned_on_its_own() -> None:
+    resolved: list[str] = []
+
+    def resolver(host: str) -> list[str]:
+        resolved.append(host)
+        return ["93.184.216.35"] if host == "other.test" else [PUBLIC_IP]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.headers["host"] == "novels.test":
+            return httpx.Response(302, headers={"location": "https://other.test/c"})
+        return html_ok()
+
+    fetch, seen, _ = adapter(handler, resolver=resolver)
+
+    page = fetch.fetch("https://novels.test/a")
+
+    assert page.url == "https://other.test/c"
+    assert resolved == ["novels.test", "other.test"]
+    assert [(r.url.host, r.headers["host"]) for r in seen] == [
+        (PUBLIC_IP, "novels.test"),
+        ("93.184.216.35", "other.test"),
+    ]
