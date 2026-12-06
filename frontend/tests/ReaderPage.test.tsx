@@ -2,8 +2,29 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, readChapter } from '../src/api/client'
-import type { ChapterReading } from '../src/api/types'
+import type { ChapterReading, ChapterSummary } from '../src/api/types'
 import ReaderPage from '../src/pages/ReaderPage'
+
+const chapters: ChapterSummary[] = [
+  { id: 'c1', title: 'Chapter 1', order_index: 0 },
+  { id: 'c2', title: 'Chapter 2', order_index: 1 },
+  { id: 'c3', title: 'Chapter 3', order_index: 2 },
+]
+
+function renderReader(
+  chapterId: string,
+  handlers: { onBack?: () => void; onNavigate?: (id: string) => void } = {},
+) {
+  return render(
+    <ReaderPage
+      workId="w1"
+      chapterId={chapterId}
+      chapters={chapters}
+      onBack={handlers.onBack ?? (() => {})}
+      onNavigate={handlers.onNavigate ?? (() => {})}
+    />,
+  )
+}
 
 vi.mock('../src/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/api/client')>()),
@@ -36,7 +57,7 @@ beforeEach(() => {
 describe('ReaderPage', () => {
   it('loads the chapter and shows each paragraph in order', async () => {
     read.mockResolvedValue(reading())
-    render(<ReaderPage workId="w1" chapterId="c1" onBack={() => {}} />)
+    renderReader('c1')
 
     await waitFor(() =>
       expect(read).toHaveBeenCalledWith('w1', 'c1', expect.any(AbortSignal)),
@@ -54,17 +75,50 @@ describe('ReaderPage', () => {
     read.mockRejectedValue(
       new ApiError(422, 'chapter_empty', 'Este capítulo não tem texto legível.'),
     )
-    render(<ReaderPage workId="w1" chapterId="c1" onBack={() => {}} />)
+    renderReader('c1')
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/texto legível/i)
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Chapter 1' })).toBeInTheDocument()
+  })
+
+  it('updates the list title when navigating after a failed read', async () => {
+    read.mockRejectedValue(
+      new ApiError(502, 'unreachable', 'Não foi possível preparar a leitura deste capítulo agora.'),
+    )
+    const onNavigate = vi.fn()
+    const user = userEvent.setup()
+    const { rerender } = render(
+      <ReaderPage
+        workId="w1"
+        chapterId="c2"
+        chapters={chapters}
+        onBack={() => {}}
+        onNavigate={onNavigate}
+      />,
+    )
+    expect(await screen.findByRole('heading', { name: 'Chapter 2' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /próximo/i }))
+    expect(onNavigate).toHaveBeenCalledWith('c3')
+
+    rerender(
+      <ReaderPage
+        workId="w1"
+        chapterId="c3"
+        chapters={chapters}
+        onBack={() => {}}
+        onNavigate={onNavigate}
+      />,
+    )
+    expect(await screen.findByRole('heading', { name: 'Chapter 3' })).toBeInTheDocument()
   })
 
   it('keeps the paragraphs when a warning comes with the reading', async () => {
     read.mockResolvedValue(
       reading({ warning: 'A nova geração falhou; mantendo a leitura anterior.' }),
     )
-    render(<ReaderPage workId="w1" chapterId="c1" onBack={() => {}} />)
+    renderReader('c1')
 
     expect(await screen.findByRole('status')).toHaveTextContent(/falhou/i)
     expect(screen.getByText('Ródjia entrou na forja.')).toBeInTheDocument()
@@ -74,11 +128,23 @@ describe('ReaderPage', () => {
     read.mockResolvedValue(reading())
     const onBack = vi.fn()
     const user = userEvent.setup()
-    render(<ReaderPage workId="w1" chapterId="c1" onBack={onBack} />)
+    renderReader('c1', { onBack })
     await screen.findByRole('article')
 
     await user.click(screen.getByRole('button', { name: /lista|voltar/i }))
 
     expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it('navigates to the next chapter without returning to the list', async () => {
+    read.mockResolvedValue(reading({ id: 'c2', title: 'Chapter 2', order_index: 1 }))
+    const onNavigate = vi.fn()
+    const user = userEvent.setup()
+    renderReader('c2', { onNavigate })
+    await screen.findByRole('article')
+
+    await user.click(screen.getByRole('button', { name: /próximo/i }))
+
+    expect(onNavigate).toHaveBeenCalledWith('c3')
   })
 })

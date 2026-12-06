@@ -53,7 +53,7 @@ async function submit(user: ReturnType<typeof userEvent.setup>, url: string) {
   await user.click(screen.getByRole('button', { name: 'Abrir' }))
 }
 
-function reading(): ChapterReading {
+function reading(overrides: Partial<ChapterReading> = {}): ChapterReading {
   return {
     id: 'c1',
     work_id: 'w1',
@@ -63,6 +63,7 @@ function reading(): ChapterReading {
     served_from_cache: false,
     source_was_portuguese: false,
     prompt_version: 'literary_pt_v1',
+    ...overrides,
   }
 }
 
@@ -236,6 +237,33 @@ describe('opening a chapter to read', () => {
 
     expect(await screen.findByRole('list', { name: 'Capítulos da obra' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Capítulo um' })).toBeInTheDocument()
+  })
+
+  it('moves to the next and previous chapter from the reader', async () => {
+    const user = await renderPage([])
+    open.mockResolvedValue(work())
+    // Resolve by chapter id so StrictMode's double mount does not burn a Once queue.
+    read.mockImplementation(async (_workId, chapterId) => {
+      const titles: Record<string, { title: string; order_index: number }> = {
+        c2: { title: 'Capítulo dois', order_index: 1 },
+        c3: { title: 'Capítulo três', order_index: 2 },
+      }
+      const meta = titles[chapterId] ?? { title: 'Capítulo um', order_index: 0 }
+      return reading({ id: chapterId, ...meta })
+    })
+    await submit(user, URL_A)
+    await screen.findByRole('list', { name: 'Capítulos da obra' })
+
+    await user.click(screen.getByRole('button', { name: 'Capítulo dois' }))
+    expect(await screen.findByRole('heading', { name: 'Capítulo dois' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /próximo/i }))
+    expect(await screen.findByRole('heading', { name: 'Capítulo três' })).toBeInTheDocument()
+    expect(read).toHaveBeenLastCalledWith('w1', 'c3', expect.any(AbortSignal))
+
+    await user.click(screen.getByRole('button', { name: /anterior/i }))
+    expect(await screen.findByRole('heading', { name: 'Capítulo dois' })).toBeInTheDocument()
+    expect(read).toHaveBeenLastCalledWith('w1', 'c2', expect.any(AbortSignal))
   })
 })
 
