@@ -63,24 +63,29 @@ body {
   margin: 0 auto;
 }
 
-.discover form {
+.discover form,
+.chapters form {
   display: grid;
   gap: 0.75rem;
 }
 
-.discover label {
+.discover label,
+.chapters label {
   display: grid;
   gap: 0.25rem;
 }
 
 .discover input,
 .discover select,
-.discover button {
+.discover button,
+.chapters input,
+.chapters button {
   font: inherit;
   padding: 0.5rem 0.75rem;
 }
 
-.discover .result {
+.discover .result,
+.chapters .result {
   margin-top: 1.5rem;
 }
 
@@ -116,4 +121,32 @@ body {
   margin: 0.15rem 0 0;
   font-size: 0.9rem;
   opacity: 0.8;
+}
+
+.chapters .shelf,
+.chapters .chapter-list {
+  padding-left: 1.25rem;
+}
+
+.chapters .shelf {
+  list-style: none;
+  padding-left: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.chapters .shelf button {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.chapters .shelf button[aria-current='true'] {
+  font-weight: 600;
+  outline: 2px solid currentColor;
+}
+
+.chapters .chapter-list li {
+  margin-bottom: 0.4rem;
+  overflow-wrap: anywhere;
 }

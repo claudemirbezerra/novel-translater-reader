@@ -17,7 +17,7 @@ def test_returns_titles_and_absolute_urls_in_document_order() -> None:
       <li><a href="https://novels.test/series/x/chapter-1">One</a></li>
     </ul>"""
 
-    assert extract_chapter_links(html, BASE) == [
+    assert extract_chapter_links(html, BASE + "/") == [
         ChapterLink(title="Three", url="https://novels.test/series/x/chapter-3"),
         ChapterLink(title="Two", url="https://novels.test/series/x/chapter-2"),
         ChapterLink(title="One", url="https://novels.test/series/x/chapter-1"),
