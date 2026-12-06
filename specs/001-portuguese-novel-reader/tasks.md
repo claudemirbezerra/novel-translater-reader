@@ -110,15 +110,15 @@ description: "Task list for the Portuguese novel reader"
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T026 [P] [US3] Add failing tests that the literary prompt version and glossary are sent to the fake, Portuguese text skips the model, and an empty chapter with no prior reading returns `chapter_empty` in `backend/tests/test_reading.py`, plus failing tests for the model-output validator in `backend/tests/test_reading_validation.py` (invalid JSON, paragraph count different from the source, an empty paragraph, a paragraph far shorter or longer than its source paragraph, and a glossary update that changes an existing `portuguese_form` are all rejected; a faithful 1:1 output passes)
+- [X] T026 [P] [US3] Add failing tests that the literary prompt version and glossary are sent to the fake, Portuguese text skips the model, and an empty chapter with no prior reading returns `chapter_empty` in `backend/tests/test_reading.py`, plus failing tests for the model-output validator in `backend/tests/test_reading_validation.py` (invalid JSON, paragraph count different from the source, an empty paragraph, a paragraph far shorter or longer than its source paragraph, and a glossary update that changes an existing `portuguese_form` are all rejected; a faithful 1:1 output passes)
 
 ### Implementation for User Story 3
 
-- [ ] T027 [P] [US3] Persist ChapterSource, Reading, and GlossaryEntry in `backend/app/persistence/reading.py` with paragraphs split on blank lines, `source_form` mapped to one `portuguese_form` per work, and `original_shown` true only after the first occurrence
-- [ ] T028 [P] [US3] Add the language-id adapter in `backend/app/providers/language.py`
-- [ ] T029 [US3] Build the reading service in `backend/app/domain/reading.py` using only `backend/app/prompts/literary_pt_v1.md` for non-Portuguese text. Validate every model answer with `backend/app/domain/reading_validation.py` before storing it: valid JSON, the same number of paragraphs as the source (split on blank lines), no empty paragraph, each paragraph's length within a documented ratio of its source paragraph (with a small absolute slack), and no glossary update that changes an existing `portuguese_form`. A rejected answer is a generation failure: it is never stored, a prior Reading is kept with `warning`, and without a prior Reading the chapter shows an error instead of partial text. The checks catch truncation, dropped or merged paragraphs, and glossary drift; they cannot catch an invented sentence, which stays a manual check on a real chapter
-- [ ] T030 [US3] Implement `GET /api/works/{work_id}/chapters/{chapter_id}` in `backend/app/api/chapters.py`
-- [ ] T031 [US3] Render the returned paragraphs in `frontend/src/pages/ReaderPage.tsx`
+- [X] T027 [P] [US3] Persist ChapterSource, Reading, and GlossaryEntry in `backend/app/persistence/reading.py` with paragraphs split on blank lines, `source_form` mapped to one `portuguese_form` per work, and `original_shown` true only after the first occurrence
+- [X] T028 [P] [US3] Add the language-id adapter in `backend/app/providers/language.py`
+- [X] T029 [US3] Build the reading service in `backend/app/domain/reading.py` using only `backend/app/prompts/literary_pt_v1.md` for non-Portuguese text. Validate every model answer with `backend/app/domain/reading_validation.py` before storing it: valid JSON, the same number of paragraphs as the source (split on blank lines), no empty paragraph, each paragraph's length within a documented ratio of its source paragraph (with a small absolute slack), and no glossary update that changes an existing `portuguese_form`. A rejected answer is a generation failure: it is never stored, a prior Reading is kept with `warning`, and without a prior Reading the chapter shows an error instead of partial text. The checks catch truncation, dropped or merged paragraphs, and glossary drift; they cannot catch an invented sentence, which stays a manual check on a real chapter
+- [X] T030 [US3] Implement `GET /api/works/{work_id}/chapters/{chapter_id}` in `backend/app/api/chapters.py`
+- [X] T031 [US3] Render the returned paragraphs in `frontend/src/pages/ReaderPage.tsx`
 
 **Checkpoint**: A known chapter can be read in Portuguese without the navigation chrome of User Story 4
 

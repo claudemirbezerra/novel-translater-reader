@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError, getWork, listWorks, openWork } from '../api/client'
 import type { Work, WorkSummary } from '../api/types'
+import ReaderPage from './ReaderPage'
 
 const GENERIC_ERROR = 'Algo deu errado. Tente de novo.'
 
@@ -10,12 +11,14 @@ function messageOf(error: unknown): string {
 }
 
 // Capítulos: the shelf of works already opened, the address form, and the chapter
-// list of one work in page order. Only the backend API is called (constitution, V).
+// list of one work in page order. Opening a chapter shows the literary reading.
+// Only the backend API is called (constitution, V).
 export default function ChaptersPage() {
   const [shelf, setShelf] = useState<WorkSummary[] | null>(null)
   const [shelfError, setShelfError] = useState<string | null>(null)
   const [url, setUrl] = useState('')
   const [work, setWork] = useState<Work | null>(null)
+  const [openChapterId, setOpenChapterId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -43,6 +46,7 @@ export default function ChaptersPage() {
     event.preventDefault()
     setNotice(null)
     setWork(null)
+    setOpenChapterId(null)
     const address = url.trim()
     if (!address) {
       setError('Informe o endereço da página da novel.')
@@ -69,6 +73,7 @@ export default function ChaptersPage() {
   async function onPick(workId: string) {
     setNotice(null)
     setWork(null)
+    setOpenChapterId(null)
     setBusy(true)
     setError(null)
     try {
@@ -81,6 +86,16 @@ export default function ChaptersPage() {
   }
 
   const chapters = work ? [...work.chapters].sort((a, b) => a.order_index - b.order_index) : []
+
+  if (work && openChapterId) {
+    return (
+      <ReaderPage
+        workId={work.id}
+        chapterId={openChapterId}
+        onBack={() => setOpenChapterId(null)}
+      />
+    )
+  }
 
   return (
     <section className="chapters">
@@ -135,7 +150,15 @@ export default function ChaptersPage() {
           <h3>Capítulos da obra</h3>
           <ol className="chapter-list" aria-label="Capítulos da obra">
             {chapters.map((chapter) => (
-              <li key={chapter.id}>{chapter.title}</li>
+              <li key={chapter.id}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setOpenChapterId(chapter.id)}
+                >
+                  {chapter.title}
+                </button>
+              </li>
             ))}
           </ol>
         </div>

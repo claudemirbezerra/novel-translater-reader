@@ -146,7 +146,34 @@ body {
   outline: 2px solid currentColor;
 }
 
-.chapters .chapter-list li {
-  margin-bottom: 0.4rem;
+.chapters .chapter-list {
+  list-style: none;
+  padding-left: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.chapters .chapter-list button {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.reader-toolbar {
+  margin-bottom: 1rem;
+}
+
+.reader article {
+  max-width: 42rem;
+}
+
+.reader article h2 {
+  margin: 0 0 1rem;
+  font-size: 1.25rem;
+}
+
+.reader article p {
+  margin: 0 0 1rem;
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
