@@ -59,12 +59,28 @@ def test_chapter_order_index_starts_at_zero_and_is_unique_per_work(db: sqlite3.C
         _chapter(db, "cneg", -1)
 
 
-def test_reading_paragraphs_must_be_json(db: sqlite3.Connection) -> None:
+@pytest.mark.parametrize(
+    "bad",
+    ["not json", '{"a": "b"}', "42", '"text"', "null", "[1, 2]", '["ok", null]', '["ok", ["nested"]]'],
+)
+def test_reading_paragraphs_must_be_an_array_of_strings(db: sqlite3.Connection, bad: str) -> None:
     _work(db)
     _chapter(db, "c0", 0)
     with pytest.raises(sqlite3.IntegrityError):
-        db.execute("INSERT INTO reading VALUES ('c0', 'not json', NULL, 'h', 'now')")
-    db.execute("INSERT INTO reading VALUES ('c0', ?, NULL, 'h', 'now')", (json.dumps(["a"]),))
+        db.execute("INSERT INTO reading VALUES ('c0', ?, NULL, 'h', 'now')", (bad,))
+
+
+def test_reading_paragraphs_accepts_strings_and_an_empty_list_and_guards_updates(
+    db: sqlite3.Connection,
+) -> None:
+    _work(db)
+    _chapter(db, "c0", 0)
+    db.execute("INSERT INTO reading VALUES ('c0', ?, NULL, 'h', 'now')", (json.dumps(["a", "b"]),))
+    db.execute("UPDATE reading SET paragraphs = ?", (json.dumps([]),))
+    for bad in ('{"a": "b"}', "[1]", "not json"):
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE reading SET paragraphs = ?", (bad,))
+    assert json.loads(db.execute("SELECT paragraphs FROM reading").fetchone()[0]) == []
 
 
 def test_glossary_keeps_one_portuguese_form_per_source_form(db: sqlite3.Connection) -> None:
@@ -82,6 +98,28 @@ def test_reading_position_is_one_per_work_and_not_negative(db: sqlite3.Connectio
         db.execute("INSERT INTO reading_position VALUES ('w1', 'c0', 4)")
     with pytest.raises(sqlite3.IntegrityError):
         db.execute("UPDATE reading_position SET paragraph_index = -1")
+
+
+def test_reading_position_chapter_must_belong_to_the_same_work(db: sqlite3.Connection) -> None:
+    _work(db, "w1", "https://x.test/a")
+    _work(db, "w2", "https://x.test/b")
+    _chapter(db, "c1", 0, work_id="w1")
+    _chapter(db, "c2", 0, work_id="w2")
+    db.execute("INSERT INTO reading_position VALUES ('w1', 'c1', 0)")
+    # A chapter of another work is refused, on insert and on update.
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("INSERT INTO reading_position VALUES ('w2', 'c1', 0)")
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("UPDATE reading_position SET chapter_id = 'c2' WHERE work_id = 'w1'")
+    db.execute("INSERT INTO reading_position VALUES ('w2', 'c2', 5)")
+
+
+def test_deleting_a_chapter_removes_its_position(db: sqlite3.Connection) -> None:
+    _work(db)
+    _chapter(db, "c0", 0)
+    db.execute("INSERT INTO reading_position VALUES ('w1', 'c0', 0)")
+    db.execute("DELETE FROM chapter WHERE id = 'c0'")
+    assert db.execute("SELECT COUNT(*) FROM reading_position").fetchone()[0] == 0
 
 
 def test_foreign_keys_are_enforced(db: sqlite3.Connection) -> None:
@@ -205,6 +243,18 @@ def test_unknown_route_answers_json_error_with_code_and_message(client: TestClie
     response = client.get("/api/nope")
     assert response.status_code == 404
     assert response.json() == {"code": "not_found", "message": "Not Found"}
+
+
+def test_unsupported_method_is_invalid_request_not_not_found(app: FastAPI) -> None:
+    @app.get("/only-get")
+    def only_get() -> dict[str, bool]:
+        return {"ok": True}
+
+    with TestClient(app) as client:
+        response = client.post("/only-get")
+    assert response.status_code == 405
+    assert response.json()["code"] == "invalid_request"
+    assert "GET" in response.headers["allow"]
 
 
 def test_api_error_validation_and_unexpected_errors_share_one_shape(app: FastAPI) -> None:

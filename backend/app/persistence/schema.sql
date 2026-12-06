@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS chapter (
     source_url  TEXT NOT NULL,
     title       TEXT NOT NULL,
     order_index INTEGER NOT NULL CHECK (order_index >= 0),
-    UNIQUE (work_id, order_index)
+    UNIQUE (work_id, order_index),
+    -- Lets other tables prove that a chapter belongs to a given work.
+    UNIQUE (id, work_id)
 );
 
 -- ChapterSource: text extracted from the chapter page, one per chapter.
@@ -37,15 +39,41 @@ CREATE TABLE IF NOT EXISTS chapter_source (
 );
 
 -- Reading: the current Portuguese text of a chapter.
--- paragraphs is a JSON array of strings, in reading order.
+-- paragraphs is a JSON array of strings, in reading order. The CHECK enforces
+-- the array; the triggers below enforce the string elements, because SQLite
+-- does not allow a subquery inside a CHECK constraint.
 -- prompt_version is NULL when the source was already Portuguese.
 CREATE TABLE IF NOT EXISTS reading (
     chapter_id     TEXT PRIMARY KEY REFERENCES chapter (id) ON DELETE CASCADE,
-    paragraphs     TEXT NOT NULL CHECK (json_valid(paragraphs)),
+    paragraphs     TEXT NOT NULL CHECK (
+        json_valid(paragraphs) AND json_type(paragraphs) = 'array'
+    ),
     prompt_version TEXT,
     source_hash    TEXT NOT NULL,
     created_at     TEXT NOT NULL
 );
+
+CREATE TRIGGER IF NOT EXISTS reading_paragraphs_are_strings_insert
+BEFORE INSERT ON reading
+WHEN CASE
+    WHEN json_valid(NEW.paragraphs) AND json_type(NEW.paragraphs) = 'array'
+    THEN EXISTS (SELECT 1 FROM json_each(NEW.paragraphs) WHERE type <> 'text')
+    ELSE 0
+END
+BEGIN
+    SELECT RAISE(ABORT, 'reading.paragraphs must be an array of strings');
+END;
+
+CREATE TRIGGER IF NOT EXISTS reading_paragraphs_are_strings_update
+BEFORE UPDATE OF paragraphs ON reading
+WHEN CASE
+    WHEN json_valid(NEW.paragraphs) AND json_type(NEW.paragraphs) = 'array'
+    THEN EXISTS (SELECT 1 FROM json_each(NEW.paragraphs) WHERE type <> 'text')
+    ELSE 0
+END
+BEGIN
+    SELECT RAISE(ABORT, 'reading.paragraphs must be an array of strings');
+END;
 
 -- GlossaryEntry: one Portuguese form per source form inside a work.
 CREATE TABLE IF NOT EXISTS glossary_entry (
@@ -56,12 +84,15 @@ CREATE TABLE IF NOT EXISTS glossary_entry (
     PRIMARY KEY (work_id, source_form)
 );
 
--- ReadingPosition: one per work. paragraph_index is clamped by the domain
+-- ReadingPosition: one per work. The composite foreign key guarantees the
+-- chapter belongs to the same work. paragraph_index is clamped by the domain
 -- to the last stored paragraph.
 CREATE TABLE IF NOT EXISTS reading_position (
     work_id         TEXT PRIMARY KEY REFERENCES work (id) ON DELETE CASCADE,
-    chapter_id      TEXT NOT NULL REFERENCES chapter (id) ON DELETE CASCADE,
-    paragraph_index INTEGER NOT NULL CHECK (paragraph_index >= 0)
+    chapter_id      TEXT NOT NULL,
+    paragraph_index INTEGER NOT NULL CHECK (paragraph_index >= 0),
+    FOREIGN KEY (chapter_id, work_id)
+        REFERENCES chapter (id, work_id) ON DELETE CASCADE
 );
 
 -- Discovery: one title lookup. It never creates a work.

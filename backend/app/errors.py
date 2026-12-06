@@ -25,7 +25,7 @@ def _body(code: str, message: str) -> dict[str, str]:
 
 
 def _code_for_status(status_code: int) -> str:
-    if status_code in (404, 405):
+    if status_code == 404:
         return "not_found"
     if status_code == 409:
         return "conflict"
