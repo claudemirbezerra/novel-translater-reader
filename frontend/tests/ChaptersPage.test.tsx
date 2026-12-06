@@ -1,0 +1,203 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, getWork, listWorks, openWork } from '../src/api/client'
+import type { Work, WorkSummary } from '../src/api/types'
+import ChaptersPage from '../src/pages/ChaptersPage'
+
+vi.mock('../src/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/api/client')>()),
+  listWorks: vi.fn(),
+  openWork: vi.fn(),
+  getWork: vi.fn(),
+}))
+
+const list = vi.mocked(listWorks)
+const open = vi.mocked(openWork)
+const get = vi.mocked(getWork)
+
+const URL_A = 'https://novels.test/series/rodya-the-hammer'
+const URL_B = 'https://novels.test/series/other'
+
+const shelf: WorkSummary[] = [
+  { id: 'w1', source_url: URL_A },
+  { id: 'w2', source_url: URL_B },
+]
+
+function work(overrides: Partial<Work> = {}): Work {
+  return {
+    id: 'w1',
+    source_url: URL_A,
+    already_existed: false,
+    chapters: [
+      { id: 'c2', title: 'Capítulo dois', order_index: 1 },
+      { id: 'c1', title: 'Capítulo um', order_index: 0 },
+      { id: 'c3', title: 'Capítulo três', order_index: 2 },
+    ],
+    ...overrides,
+  }
+}
+
+async function renderPage(works: WorkSummary[] = []) {
+  list.mockResolvedValue(works)
+  const user = userEvent.setup()
+  render(<ChaptersPage />)
+  await waitFor(() => expect(list).toHaveBeenCalled())
+  return user
+}
+
+async function submit(user: ReturnType<typeof userEvent.setup>, url: string) {
+  await user.type(screen.getByLabelText('Endereço da novel'), url)
+  await user.click(screen.getByRole('button', { name: 'Abrir' }))
+}
+
+beforeEach(() => {
+  list.mockReset()
+  open.mockReset()
+  get.mockReset()
+})
+
+describe('shelf', () => {
+  it('lists the works already opened', async () => {
+    await renderPage(shelf)
+
+    const items = await screen.findAllByRole('button', { name: /novels\.test/ })
+    expect(items.map((el) => el.textContent)).toEqual([URL_A, URL_B])
+  })
+
+  it('says the shelf is empty when no work was opened', async () => {
+    await renderPage([])
+
+    expect(await screen.findByText(/nenhuma obra/i)).toBeInTheDocument()
+  })
+
+  it('shows an error, not an empty shelf, when the shelf cannot be loaded', async () => {
+    list.mockRejectedValue(new ApiError(0, 'network_error', 'Não foi possível falar com o servidor.'))
+    render(<ChaptersPage />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível falar')
+    expect(screen.queryByText(/nenhuma obra/i)).not.toBeInTheDocument()
+  })
+
+  it('opens a work of the shelf and lists its chapters in order_index order', async () => {
+    const user = await renderPage(shelf)
+    get.mockResolvedValue(work())
+
+    await user.click(await screen.findByRole('button', { name: URL_A }))
+
+    expect(get).toHaveBeenCalledWith('w1')
+    const chapters = await screen.findByRole('list', { name: 'Capítulos da obra' })
+    expect(within(chapters).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Capítulo um',
+      'Capítulo dois',
+      'Capítulo três',
+    ])
+  })
+
+  it('shows an error when a work of the shelf cannot be loaded', async () => {
+    const user = await renderPage(shelf)
+    get.mockRejectedValue(new ApiError(404, 'not_found', 'Obra não encontrada.'))
+
+    await user.click(await screen.findByRole('button', { name: URL_A }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Obra não encontrada.')
+    expect(screen.queryByRole('list', { name: 'Capítulos da obra' })).not.toBeInTheDocument()
+  })
+})
+
+describe('opening an address', () => {
+  it('sends the address and shows the chapters in the order received', async () => {
+    const user = await renderPage([])
+    open.mockResolvedValue(work())
+
+    await submit(user, URL_A)
+
+    expect(open).toHaveBeenCalledWith(URL_A)
+    const chapters = await screen.findByRole('list', { name: 'Capítulos da obra' })
+    expect(within(chapters).getAllByRole('listitem')).toHaveLength(3)
+    expect(within(chapters).getAllByRole('listitem')[0]).toHaveTextContent('Capítulo um')
+  })
+
+  it('puts the new work on the shelf', async () => {
+    const user = await renderPage([])
+    open.mockResolvedValue(work())
+
+    await submit(user, URL_A)
+
+    expect(await screen.findByRole('button', { name: URL_A })).toBeInTheDocument()
+    expect(screen.queryByText(/nenhuma obra/i)).not.toBeInTheDocument()
+  })
+
+  it('does not duplicate a work that already existed, and says so', async () => {
+    const user = await renderPage(shelf)
+    open.mockResolvedValue(work({ already_existed: true }))
+    await screen.findByRole('button', { name: URL_A })
+
+    await submit(user, URL_A)
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/já estava/i)
+    expect(screen.getAllByRole('button', { name: URL_A })).toHaveLength(1)
+    expect(screen.getByRole('list', { name: 'Capítulos da obra' })).toBeInTheDocument()
+  })
+
+  it('offers no chapter links to the reader or to any host', async () => {
+    const user = await renderPage([])
+    open.mockResolvedValue(work())
+
+    await submit(user, URL_A)
+
+    await screen.findByRole('list', { name: 'Capítulos da obra' })
+    expect(screen.queryAllByRole('link')).toHaveLength(0)
+  })
+
+  it.each([
+    ['invalid_url', 422, 'O endereço não é válido.'],
+    ['no_chapters', 422, 'A página não lista capítulos.'],
+    ['unreachable', 502, 'A página não respondeu.'],
+  ] as const)('shows the %s error with no chapters and no new work', async (code, status, message) => {
+    const user = await renderPage(shelf)
+    open.mockRejectedValue(new ApiError(status, code, message))
+    await screen.findByRole('button', { name: URL_A })
+
+    await submit(user, 'https://novels.test/nothing')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(screen.queryByRole('list', { name: 'Capítulos da obra' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /novels\.test\/series/ })).toHaveLength(2)
+  })
+
+  it('does not ask the backend for an empty address and says why', async () => {
+    const user = await renderPage([])
+
+    await user.click(screen.getByRole('button', { name: 'Abrir' }))
+
+    expect(open).not.toHaveBeenCalled()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/endereço/i)
+  })
+
+  it('disables the button while the page is being read', async () => {
+    const user = await renderPage([])
+    let finish: (w: Work) => void = () => {}
+    open.mockReturnValue(new Promise<Work>((resolve) => (finish = resolve)))
+
+    await submit(user, URL_A)
+
+    expect(screen.getByRole('button', { name: /abrindo/i })).toBeDisabled()
+    finish(work())
+    expect(await screen.findByRole('button', { name: 'Abrir' })).toBeEnabled()
+  })
+
+  it('clears the previous chapters when the next address fails', async () => {
+    const user = await renderPage([])
+    open.mockResolvedValueOnce(work())
+    await submit(user, URL_A)
+    await screen.findByRole('list', { name: 'Capítulos da obra' })
+
+    open.mockRejectedValueOnce(new ApiError(422, 'no_chapters', 'A página não lista capítulos.'))
+    await user.clear(screen.getByLabelText('Endereço da novel'))
+    await submit(user, 'https://novels.test/empty')
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Capítulos da obra' })).not.toBeInTheDocument()
+  })
+})
