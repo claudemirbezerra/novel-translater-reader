@@ -57,6 +57,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Discovery"
+        "502":
+          description: |
+            O modelo falhou ou devolveu uma resposta inutilizável. O título
+            não é identificado, nenhuma consulta é gravada e não há busca.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/discoveries/{discovery_id}/selection:
     post:
       operationId: selectDiscoveryCandidate

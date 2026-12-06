@@ -9,7 +9,9 @@ from fastapi import Depends, Request
 
 from app.config import Settings
 from app.persistence.db import connect
+from app.providers.llm import ChatCompletionsLlm
 from app.providers.ports import LanguageId, Llm, PageFetch, WebSearch
+from app.providers.search import SerperWebSearch
 from app.providers.unconfigured import (
     UnconfiguredLanguageId,
     UnconfiguredLlm,
@@ -27,10 +29,23 @@ class Providers:
 
 
 def default_providers(settings: Settings) -> Providers:
-    """Real adapters are wired here by the stories that implement them."""
+    """Real adapters where the environment configures them, else a clear failure.
+
+    Page fetching and language detection are wired by the stories that own them.
+    """
+    llm: Llm = UnconfiguredLlm()
+    if settings.llm_base_url and settings.llm_api_key and settings.llm_model:
+        llm = ChatCompletionsLlm(
+            base_url=settings.llm_base_url,
+            api_key=settings.llm_api_key,
+            model=settings.llm_model,
+        )
+    search: WebSearch = UnconfiguredWebSearch()
+    if settings.search_api_url and settings.search_api_key:
+        search = SerperWebSearch(url=settings.search_api_url, api_key=settings.search_api_key)
     return Providers(
-        llm=UnconfiguredLlm(),
-        search=UnconfiguredWebSearch(),
+        llm=llm,
+        search=search,
         fetch=UnconfiguredPageFetch(),
         language=UnconfiguredLanguageId(),
     )
