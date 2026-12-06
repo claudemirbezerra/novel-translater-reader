@@ -14,6 +14,8 @@ O menu tem dois destinos e aparece nas duas áreas. O cliente fala só com a API
 | `single` | O título original e até 10 sites. Se `search_error` vier preenchido, o título continua e os sites mostram o erro. |
 | `ambiguous` | Os títulos originais, sem sites. A escolha chama `POST /api/discoveries/{id}/selection`. |
 
+`502` com `unreachable` (o modelo falhou) mostra a mensagem de erro, sem título e sem sites.
+
 Um site é um link. Abrir o link não cria obra. O endereço entra em Capítulos.
 
 ## Capítulos

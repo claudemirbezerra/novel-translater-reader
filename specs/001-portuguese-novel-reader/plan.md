@@ -28,7 +28,7 @@ O backend FastAPI é o único que baixa páginas, chama o modelo e consulta a bu
 
 **Constraints**: Sem conta, sem fila, sem segundo banco. Segredos só em ambiente. CORS só para `FRONTEND_ORIGINS`, padrão `http://localhost:5173`. Pedidos à origem da novel espaçados e com User-Agent próprio. A descoberta não abre os sites que lista.
 
-**Scale/Scope**: Um leitor. Dezenas de obras na prateleira. Duas áreas de tela e a leitura do capítulo. Sete stories da spec, depois de uma fase fundacional.
+**Scale/Scope**: Um leitor. Dezenas de obras na prateleira. Duas áreas de tela e a leitura do capítulo. Seis stories da spec, depois de uma fase fundacional.
 
 ## Constitution Check
 

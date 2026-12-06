@@ -46,23 +46,28 @@ class FakeLlm:
 
 
 class FakeWebSearch:
-    """Returns configured results and records the queries it received."""
+    """Returns configured results and records the queries it received.
+
+    ``results_by_query`` answers specific queries; any other query gets ``results``.
+    """
 
     def __init__(
         self,
         results: Iterable[SearchResult] = (),
         *,
         error: SearchError | None = None,
+        results_by_query: dict[str, list[SearchResult]] | None = None,
     ) -> None:
         self.results = list(results)
         self.error = error
+        self.results_by_query = dict(results_by_query or {})
         self.queries: list[str] = []
 
     def search(self, query: str, *, limit: int = 10) -> list[SearchResult]:
         self.queries.append(query)
         if self.error is not None:
             raise self.error
-        return self.results[:limit]
+        return list(self.results_by_query.get(query, self.results))[:limit]
 
 
 class FakePageFetch:

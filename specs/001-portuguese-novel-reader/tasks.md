@@ -63,16 +63,17 @@ description: "Task list for the Portuguese novel reader"
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T012 [P] [US1] Add failing API tests for `POST /api/discoveries` and `POST /api/discoveries/{discovery_id}/selection` in `backend/tests/test_discovery.py`
-- [ ] T013 [P] [US1] Add a failing screen test for the discover outcomes in `frontend/tests/DiscoverPage.test.tsx`
+- [X] T012 [P] [US1] Add failing API tests for `POST /api/discoveries` and `POST /api/discoveries/{discovery_id}/selection` in `backend/tests/test_discovery.py`
+- [X] T013 [P] [US1] Add a failing screen test for the discover outcomes in `frontend/tests/DiscoverPage.test.tsx`
 
 ### Implementation for User Story 1
 
-- [ ] T014 [P] [US1] Persist Discovery in `backend/app/persistence/discovery.py` with `target_language` only `ja` or `ko`, `outcome` only `single`, `ambiguous`, `unrecognized`, `no_published_title`, or `empty_title`, and DiscoverySite `rank` from 1 to 10
-- [ ] T015 [P] [US1] Implement the search adapter in `backend/app/providers/search.py` so the query is the original title plus the word `novel`, paid ads are dropped, and the site URLs are not fetched
-- [ ] T016 [US1] Implement title identification in `backend/app/domain/title_identify.py` using only `backend/app/prompts/title_identify_v1.md`: empty title does not search, one recognized novel may search, two or more wait for a choice, and unrecognized or no published title invents nothing
-- [ ] T017 [US1] Implement `POST /api/discoveries` and `POST /api/discoveries/{discovery_id}/selection` in `backend/app/api/discoveries.py` per `specs/001-portuguese-novel-reader/contracts/openapi.yaml`
-- [ ] T018 [US1] Build Descobrir novel and the two-item menu in `frontend/src/pages/DiscoverPage.tsx` and `frontend/src/components/AppMenu.tsx` per `specs/001-portuguese-novel-reader/contracts/client-screens.md`
+- [X] T014 [P] [US1] Persist Discovery in `backend/app/persistence/discovery.py` with `target_language` only `ja` or `ko`, `outcome` only `single`, `ambiguous`, `unrecognized`, `no_published_title`, or `empty_title`, and DiscoverySite `rank` from 1 to 10
+- [X] T015 [P] [US1] Implement the search adapter in `backend/app/providers/search.py` so the query is the original title plus the word `novel`, paid ads are dropped, and the site URLs are not fetched
+- [X] T046 [P] [US1] Implement the chat-completions model adapter in `backend/app/providers/llm.py` (any OpenAI-compatible endpoint from `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`) and wire it and the search adapter in `default_providers` in `backend/app/deps.py`, with adapter tests in `backend/tests/test_llm_adapter.py` and `backend/tests/test_search_adapter.py` (added because no earlier task covered a real `Llm` adapter, and US1 needs one)
+- [X] T016 [US1] Implement title identification in `backend/app/domain/title_identify.py` using only `backend/app/prompts/title_identify_v1.md`: empty title does not search, one recognized novel may search, two or more wait for a choice, and unrecognized or no published title invents nothing
+- [X] T017 [US1] Implement `POST /api/discoveries` and `POST /api/discoveries/{discovery_id}/selection` in `backend/app/api/discoveries.py` per `specs/001-portuguese-novel-reader/contracts/openapi.yaml`
+- [X] T018 [US1] Build Descobrir novel and the two-item menu in `frontend/src/pages/DiscoverPage.tsx` and `frontend/src/components/AppMenu.tsx` per `specs/001-portuguese-novel-reader/contracts/client-screens.md`
 
 **Checkpoint**: User Story 1 is functional and testable without chapter import
 
