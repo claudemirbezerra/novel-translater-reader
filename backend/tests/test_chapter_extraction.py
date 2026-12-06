@@ -145,3 +145,28 @@ def test_a_malformed_link_does_not_break_the_page() -> None:
     <a href="/c/1">One</a><a href="/c/2">Two</a>"""
 
     assert titles(html) == ["One", "Two"]
+
+
+def _links(prefix: str, label: str, numbers: tuple[int, ...]) -> str:
+    return "".join(f'<a href="{prefix}{n}">{label} {n}</a>' for n in numbers)
+
+
+def test_chapter_words_beat_a_bigger_numbered_cluster_of_unrelated_links() -> None:
+    chapters = _links("/series/x/chapter-", "Chapter", (1, 2))
+    users = _links("/users/", "User", (1, 2, 3))
+
+    assert titles(chapters + users) == ["Chapter 1", "Chapter 2"]
+    assert titles(users + chapters) == ["Chapter 1", "Chapter 2"]
+
+
+def test_a_numbered_cluster_under_the_submitted_page_beats_one_elsewhere() -> None:
+    scenes = _links("/series/x/", "Scene", (1, 2))
+    other_series = _links("/series/other/", "Other", (1, 2, 3, 4))
+    users = _links("/users/", "User", (1, 2, 3))
+
+    assert titles(other_series + users + scenes) == ["Scene 1", "Scene 2"]
+
+
+def test_an_unrelated_numbered_cluster_is_still_used_when_it_is_the_only_one() -> None:
+    # The list may live on another path of the same site (or a mirror after a redirect).
+    assert titles(_links("/read/", "Scene", (1, 2, 3))) == ["Scene 1", "Scene 2", "Scene 3"]

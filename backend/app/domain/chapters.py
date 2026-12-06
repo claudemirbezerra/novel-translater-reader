@@ -217,19 +217,43 @@ def _dedupe(anchors: list[_Anchor]) -> list[_Anchor]:
     return list(first.values())
 
 
-def _pick(anchors: list[_Anchor], *, need_hint: bool) -> list[_Anchor]:
+def _segments(path: str) -> list[str]:
+    return [_DIGITS.sub("#", s) for s in path.split("/") if s]
+
+
+def _under_page(members: list[_Anchor], base_url: str) -> bool:
+    """The group lives on the submitted page's host and in its folder (or a parent of it)."""
+    page, group = urlsplit(base_url), urlsplit(members[0].url)
+    if (page.hostname or "").lower() != (group.hostname or "").lower():
+        return False
+    mine, folder = _segments(page.path), _segments(group.path)[:-1]
+    shared = min(len(mine), len(folder))
+    return mine[:shared] == folder[:shared]
+
+
+def _pick(anchors: list[_Anchor], base_url: str, *, need_hint: bool) -> list[_Anchor]:
+    """The qualifying group that most looks like this page's chapters.
+
+    Chapter words outrank a mere run of numbers (a list of ``/users/1..3`` is a
+    numbered sequence too), then a group under the submitted page outranks one
+    elsewhere, then the bigger group wins. The earliest group wins a full tie.
+    """
     clusters: dict[tuple[str, str, str, str], list[_Anchor]] = {}
     for anchor in anchors:
         clusters.setdefault(_shape(anchor.url), []).append(anchor)
 
     best: list[_Anchor] = []
-    for members in clusters.values():  # insertion order: earliest group wins a tie
+    best_rank: tuple[bool, bool, int] = (False, False, 0)
+    for members in clusters.values():
         if len(members) < MIN_CHAPTERS:
             continue
         hinted = sum(_has_hint(a) for a in members) / len(members) >= _HINT_SHARE
         sequential = not need_hint and _monotonic([a.url for a in members])
-        if (hinted or sequential) and len(members) > len(best):
-            best = members
+        if not (hinted or sequential):
+            continue
+        rank = (hinted, _under_page(members, base_url), len(members))
+        if rank > best_rank:
+            best, best_rank = members, rank
     return best
 
 
@@ -244,7 +268,8 @@ def extract_chapter_links(html: str, base_url: str) -> list[ChapterLink]:
 
     candidates = [a for a in collector.anchors if not _same_page_variant(a.url, base_url)]
     # Filter before de-duplicating: a chapter also linked from the header is still a chapter.
-    chosen = _pick(_dedupe([a for a in candidates if not a.hard and not a.soft]), need_hint=False)
+    outside_chrome = _dedupe([a for a in candidates if not a.hard and not a.soft])
+    chosen = _pick(outside_chrome, base_url, need_hint=False)
     if not chosen:
-        chosen = _pick(_dedupe([a for a in candidates if not a.hard]), need_hint=True)
+        chosen = _pick(_dedupe([a for a in candidates if not a.hard]), base_url, need_hint=True)
     return [ChapterLink(title=a.title, url=a.url) for a in chosen]

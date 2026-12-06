@@ -24,7 +24,12 @@ export default function ChaptersPage() {
     let cancelled = false
     listWorks()
       .then((works) => {
-        if (!cancelled) setShelf(works)
+        if (cancelled) return
+        // A work opened while this request was pending is newer than the response.
+        setShelf((current) => [
+          ...(current ?? []).filter((c) => !works.some((w) => w.id === c.id)),
+          ...works,
+        ])
       })
       .catch((e: unknown) => {
         if (!cancelled) setShelfError(messageOf(e))
@@ -102,12 +107,12 @@ export default function ChaptersPage() {
       {notice && <p role="status">{notice}</p>}
 
       <h3>Prateleira</h3>
-      {shelfError ? (
-        <p role="alert">{shelfError}</p>
-      ) : shelf === null ? (
-        <p>Carregando…</p>
+      {/* The warning stays: after a failed load the shelf only knows the works opened since. */}
+      {shelfError && <p role="alert">{shelfError}</p>}
+      {shelf === null ? (
+        !shelfError && <p>Carregando…</p>
       ) : shelf.length === 0 ? (
-        <p>Nenhuma obra aberta ainda.</p>
+        !shelfError && <p>Nenhuma obra aberta ainda.</p>
       ) : (
         <ul className="shelf" aria-label="Prateleira">
           {shelf.map((item) => (

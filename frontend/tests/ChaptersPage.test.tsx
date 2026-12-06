@@ -201,3 +201,34 @@ describe('opening an address', () => {
     expect(screen.queryByRole('list', { name: 'Capítulos da obra' })).not.toBeInTheDocument()
   })
 })
+
+describe('shelf races and stale errors', () => {
+  it('keeps a work opened while the first shelf request is still pending', async () => {
+    let finish: (works: WorkSummary[]) => void = () => {}
+    list.mockReturnValue(new Promise<WorkSummary[]>((resolve) => (finish = resolve)))
+    open.mockResolvedValue(work({ id: 'w9', source_url: URL_A }))
+    const user = userEvent.setup()
+    render(<ChaptersPage />)
+
+    await submit(user, URL_A)
+    await screen.findByRole('list', { name: 'Capítulos da obra' })
+    finish([{ id: 'w2', source_url: URL_B }])
+
+    expect(await screen.findByRole('button', { name: URL_B })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: URL_A })).toBeInTheDocument()
+  })
+
+  it('still lists a work opened after the shelf failed to load, and keeps the warning', async () => {
+    list.mockRejectedValue(new ApiError(0, 'network_error', 'Não foi possível falar com o servidor.'))
+    open.mockResolvedValue(work({ id: 'w9', source_url: URL_A }))
+    const user = userEvent.setup()
+    render(<ChaptersPage />)
+    await screen.findByRole('alert')
+
+    await submit(user, URL_A)
+
+    expect(await screen.findByRole('button', { name: URL_A })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível falar')
+    expect(screen.queryByText(/nenhuma obra/i)).not.toBeInTheDocument()
+  })
+})
