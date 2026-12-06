@@ -25,9 +25,14 @@ def reply(outcome: str, *titles: str) -> str:
     )
 
 
-def sites(n: int) -> list[SearchResult]:
+def sites(n: int, mention: str = RODYA_JA) -> list[SearchResult]:
+    """Organic results that talk about `mention`, so the title is confirmed."""
     return [
-        SearchResult(title=f"Site {i}", url=f"https://site{i}.test/novel", snippet=f"Trecho {i}")
+        SearchResult(
+            title=f"Site {i}",
+            url=f"https://site{i}.test/novel",
+            snippet=f"Trecho {i} sobre {mention}",
+        )
         for i in range(1, n + 1)
     ]
 
@@ -66,7 +71,7 @@ def test_single_novel_returns_original_title_and_up_to_ten_sites(
         "rank": 1,
         "title": "Site 1",
         "url": "https://site1.test/novel",
-        "snippet": "Trecho 1",
+        "snippet": f"Trecho 1 sobre {RODYA_JA}",
     }
     assert "search_error" not in body
 
@@ -121,7 +126,7 @@ def test_a_site_without_snippet_omits_it(
     client: TestClient, llm: FakeLlm, search: FakeWebSearch
 ) -> None:
     llm.queue(reply("single", RODYA_JA))
-    search.results = [SearchResult(title="Sem trecho", url="https://a.test")]
+    search.results = [SearchResult(title=f"{RODYA_JA} sem trecho", url="https://a.test")]
 
     site = discover(client).json()["sites"][0]
 
@@ -181,7 +186,7 @@ def test_korean_requires_hangul(
     assert discover(client, language="ko").json()["outcome"] == "no_published_title"
 
     llm.queue(reply("single", "로디아 더 해머"))
-    search.results = sites(1)
+    search.results = sites(1, mention="로디아 더 해머")
     body = discover(client, language="ko").json()
     assert body["outcome"] == "single"
     assert body["candidates"][0]["original_title"] == "로디아 더 해머"
@@ -211,7 +216,7 @@ def test_selection_searches_only_the_chosen_title(
     llm.queue(reply("ambiguous", RODYA_JA, OTHER_JA))
     created = discover(client).json()
     chosen = created["candidates"][1]
-    search.results = sites(2)
+    search.results = sites(2, mention=OTHER_JA)
 
     response = client.post(
         f"/api/discoveries/{created['id']}/selection", json={"candidate_id": chosen["id"]}
@@ -237,11 +242,11 @@ def test_changing_the_choice_replaces_the_sites(
 
     search.results = sites(3)
     client.post(url, json={"candidate_id": first["id"]})
-    search.results = [SearchResult(title="Outro", url="https://outro.test")]
+    search.results = [SearchResult(title=f"Outro {OTHER_JA}", url="https://outro.test")]
     body = client.post(url, json={"candidate_id": second["id"]}).json()
 
     assert body["selected_candidate_id"] == second["id"]
-    assert [s["title"] for s in body["sites"]] == ["Outro"]
+    assert [s["title"] for s in body["sites"]] == [f"Outro {OTHER_JA}"]
     assert search.queries == [f"{RODYA_JA} novel", f"{OTHER_JA} novel"]
 
 
@@ -261,38 +266,18 @@ def test_repeating_the_same_choice_does_not_search_again(
     assert len(search.queries) == 1
 
 
-def test_a_search_with_zero_results_is_complete_and_not_retried(
-    client: TestClient, llm: FakeLlm, search: FakeWebSearch
+def test_a_confirmed_search_is_marked_complete(
+    client: TestClient, llm: FakeLlm, search: FakeWebSearch, db: sqlite3.Connection
 ) -> None:
-    llm.queue(reply("ambiguous", RODYA_JA, OTHER_JA))
-    created = discover(client).json()
-    url = f"/api/discoveries/{created['id']}/selection"
-    payload = {"candidate_id": created["candidates"][0]["id"]}
-    search.results = []  # the provider answered, with nothing
-
-    first = client.post(url, json=payload).json()
-    second = client.post(url, json=payload).json()
-
-    assert first["sites"] == second["sites"] == []
-    assert "search_error" not in first and "search_error" not in second
-    assert len(search.queries) == 1
-
-
-def test_choosing_again_after_a_zero_result_search_searches_the_new_choice(
-    client: TestClient, llm: FakeLlm, search: FakeWebSearch
-) -> None:
-    llm.queue(reply("ambiguous", RODYA_JA, OTHER_JA))
-    created = discover(client).json()
-    first, second = created["candidates"]
-    url = f"/api/discoveries/{created['id']}/selection"
-
-    search.results = []
-    client.post(url, json={"candidate_id": first["id"]})
+    llm.queue(reply("single", RODYA_JA))
     search.results = sites(2)
-    body = client.post(url, json={"candidate_id": second["id"]}).json()
 
-    assert len(body["sites"]) == 2
-    assert search.queries == [f"{RODYA_JA} novel", f"{OTHER_JA} novel"]
+    body = discover(client).json()
+
+    row = db.execute(
+        "SELECT searched_at FROM discovery_selection WHERE discovery_id = ?", (body["id"],)
+    ).fetchone()
+    assert row["searched_at"] is not None
 
 
 def test_a_failed_search_is_not_marked_complete(
@@ -516,3 +501,185 @@ def test_empty_title_is_stored_without_prompt_version(
     row = db.execute("SELECT * FROM discovery WHERE id = ?", (body["id"],)).fetchone()
     assert (row["outcome"], row["prompt_version"]) == ("empty_title", None)
     assert db.execute("SELECT COUNT(*) FROM discovery_candidate").fetchone()[0] == 0
+
+
+# -------------------------------------------- the title is confirmed by the search
+
+UNCONFIRMED = "ハンマーのロディア"  # plausible, but no result mentions it
+THIRD_JA = "三つ目の作品"
+
+
+def unrelated(n: int = 5) -> list[SearchResult]:
+    return [
+        SearchResult(title=f"Warhammer {i}", url=f"https://w{i}.test", snippet="Miniaturas")
+        for i in range(1, n + 1)
+    ]
+
+
+def test_a_title_no_result_mentions_is_not_shown_and_has_no_sites(
+    client: TestClient, llm: FakeLlm, search: FakeWebSearch, db: sqlite3.Connection
+) -> None:
+    llm.queue(reply("single", UNCONFIRMED))
+    search.results = unrelated()
+
+    response = discover(client)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["outcome"] == "no_published_title"
+    assert body["candidates"] == []
+    assert body["sites"] == []
+    assert body.get("selected_candidate_id") is None
+    assert body["notice"]
+    assert UNCONFIRMED not in response.text
+    assert search.queries == [f"{UNCONFIRMED} novel"]
+    assert db.execute("SELECT COUNT(*) FROM discovery_candidate").fetchone()[0] == 0
+    assert db.execute("SELECT COUNT(*) FROM discovery_site").fetchone()[0] == 0
+    assert db.execute("SELECT COUNT(*) FROM discovery_selection").fetchone()[0] == 0
+    stored = db.execute("SELECT outcome FROM discovery WHERE id = ?", (body["id"],)).fetchone()
+    assert stored["outcome"] == "no_published_title"
+
+
+def test_zero_results_cannot_confirm_a_title(
+    client: TestClient, llm: FakeLlm, search: FakeWebSearch
+) -> None:
+    llm.queue(reply("single", RODYA_JA))
+    search.results = []
+
+    body = discover(client).json()
+
+    assert body["outcome"] == "no_published_title"
+    assert body["sites"] == []
+    assert body["notice"]
+
+
+def test_a_title_in_a_result_title_alone_is_confirmed(
+    client: TestClient, llm: FakeLlm, search: FakeWebSearch
+) -> None:
+    llm.queue(reply("single", RODYA_JA))
+    search.results = [SearchResult(title=f"{RODYA_JA} | Capítulo 1", url="https://a.test")]
+
+    body = discover(client).json()
+
+    assert body["outcome"] == "single"
+    assert len(body["sites"]) == 1
+    assert "notice" not in body
+
+
+def test_the_same_title_a_few_results_down_is_confirmed(
+    client: TestClient, llm: FakeLlm, search: FakeWebSearch
+) -> None:
+    llm.queue(reply("single", RODYA_JA))
+    search.results = unrelated(4) + sites(1)
+
+    body = discover(client).json()
+
+    assert body["outcome"] == "single"
+    assert len(body["sites"]) == 5  # all organic results are kept, in order
+
+
+def test_a_hallucinated_title_next_to_the_real_one_is_not_confirmed(
+    client: TestClient, llm: FakeLlm, search: FakeWebSearch
+) -> None:
+    llm.queue(reply("single", UNCONFIRMED))
+    search.results = [
+        SearchResult(
+            title="ロディア・ザ・ハンマー：フラれてから始まるファンタジー",
+            url="https://real.test",
+            snippet="第1章",
+        )
+    ]
+
+    assert discover(client).json()["outcome"] == "no_published_title"
+
+
+def test_a_failed_search_keeps_the_title_even_though_it_could_not_be_confirmed(
+    client: TestClient, llm: FakeLlm, search: FakeWebSearch
+) -> None:
+    llm.queue(reply("single", UNCONFIRMED))
+    search.error = SearchError("down")
+
+    body = discover(client).json()
+
+    assert body["outcome"] == "single"
+    assert [c["original_title"] for c in body["candidates"]] == [UNCONFIRMED]
+    assert body["search_error"]["message"]
+    assert "notice" not in body
+
+
+def test_an_unconfirmed_choice_is_removed_and_the_rest_wait_for_a_choice(
+    client: TestClient, llm: FakeLlm, search: FakeWebSearch
+) -> None:
+    llm.queue(reply("ambiguous", RODYA_JA, UNCONFIRMED, THIRD_JA))
+    created = discover(client).json()
+    bad = created["candidates"][1]
+    search.results = unrelated()
+
+    body = client.post(
+        f"/api/discoveries/{created['id']}/selection", json={"candidate_id": bad["id"]}
+    ).json()
+
+    assert body["outcome"] == "ambiguous"
+    assert [c["original_title"] for c in body["candidates"]] == [RODYA_JA, THIRD_JA]
+    assert body["sites"] == []
+    assert body.get("selected_candidate_id") is None
+    assert body["notice"]
+    assert UNCONFIRMED not in str(body)
+    assert search.queries == [f"{UNCONFIRMED} novel"]  # nothing else is searched
+
+
+def test_choosing_a_removed_candidate_again_is_a_conflict(
+    client: TestClient, llm: FakeLlm, search: FakeWebSearch
+) -> None:
+    llm.queue(reply("ambiguous", RODYA_JA, UNCONFIRMED, THIRD_JA))
+    created = discover(client).json()
+    bad = created["candidates"][1]
+    search.results = unrelated()
+    url = f"/api/discoveries/{created['id']}/selection"
+    client.post(url, json={"candidate_id": bad["id"]})
+
+    response = client.post(url, json={"candidate_id": bad["id"]})
+
+    assert response.status_code == 409
+    assert len(search.queries) == 1
+
+
+def test_when_one_candidate_is_left_it_becomes_single_and_is_confirmed(
+    client: TestClient, llm: FakeLlm, search: FakeWebSearch
+) -> None:
+    llm.queue(reply("ambiguous", RODYA_JA, UNCONFIRMED))
+    created = discover(client).json()
+    bad, good = created["candidates"][1], created["candidates"][0]
+    search.results_by_query = {
+        f"{UNCONFIRMED} novel": unrelated(),
+        f"{RODYA_JA} novel": sites(3),
+    }
+
+    body = client.post(
+        f"/api/discoveries/{created['id']}/selection", json={"candidate_id": bad["id"]}
+    ).json()
+
+    assert body["outcome"] == "single"
+    assert [c["id"] for c in body["candidates"]] == [good["id"]]
+    assert body["selected_candidate_id"] == good["id"]
+    assert len(body["sites"]) == 3
+    assert body["notice"]
+    assert search.queries == [f"{UNCONFIRMED} novel", f"{RODYA_JA} novel"]
+
+
+def test_when_every_candidate_is_unconfirmed_nothing_is_published(
+    client: TestClient, llm: FakeLlm, search: FakeWebSearch
+) -> None:
+    llm.queue(reply("ambiguous", UNCONFIRMED, THIRD_JA))
+    created = discover(client).json()
+    search.results = unrelated()
+
+    body = client.post(
+        f"/api/discoveries/{created['id']}/selection",
+        json={"candidate_id": created["candidates"][0]["id"]},
+    ).json()
+
+    assert body["outcome"] == "no_published_title"
+    assert body["candidates"] == []
+    assert body["sites"] == []
+    assert body["notice"]

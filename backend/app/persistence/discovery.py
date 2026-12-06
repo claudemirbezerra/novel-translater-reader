@@ -133,8 +133,8 @@ def replace_sites(
 ) -> None:
     """Store up to ten (title, url, snippet) rows, ranked in the order given.
 
-    Call this only after a successful search: it also marks the search as
-    finished, which stays true when the provider returned nothing.
+    Call this only after a successful, confirmed search: it also marks the
+    search as finished.
     """
     conn.execute("DELETE FROM discovery_site WHERE discovery_id = ?", (discovery_id,))
     for rank, (title, url, snippet) in enumerate(sites[:MAX_SITES], start=1):
@@ -147,3 +147,20 @@ def replace_sites(
         "UPDATE discovery_selection SET searched_at = ? WHERE discovery_id = ?",
         (datetime.now(timezone.utc).isoformat(), discovery_id),
     )
+
+
+def remove_candidate(conn: sqlite3.Connection, discovery_id: str, candidate_id: str) -> None:
+    """Drop a candidate the search could not confirm.
+
+    Its selection goes with it (foreign key cascade) and so do the sites, which
+    belonged to that choice.
+    """
+    conn.execute("DELETE FROM discovery_site WHERE discovery_id = ?", (discovery_id,))
+    conn.execute(
+        "DELETE FROM discovery_candidate WHERE id = ? AND discovery_id = ?",
+        (candidate_id, discovery_id),
+    )
+
+
+def set_outcome(conn: sqlite3.Connection, discovery_id: str, outcome: str) -> None:
+    conn.execute("UPDATE discovery SET outcome = ? WHERE id = ?", (outcome, discovery_id))

@@ -1,6 +1,7 @@
 """Discovery flow: identify the title, then search the sites of the chosen novel.
 
-A discovery never creates a work and never opens a site it lists.
+A model-made title is only accepted when organic search results name it in a
+title or snippet. A discovery never creates a work and never opens a site it lists.
 """
 
 import sqlite3
@@ -8,11 +9,15 @@ from dataclasses import dataclass
 
 from app.deps import Providers
 from app.domain.title_identify import identify_title, normalize_title
+from app.domain.title_verify import title_confirmed
 from app.persistence import discovery as store
 from app.providers.ports import SearchError
 
 SITE_LIMIT = store.MAX_SITES
 SEARCH_FAILED_MESSAGE = "Não foi possível buscar os sites agora. Tente de novo em instantes."
+NOTICE_UNCONFIRMED = (
+    "O título não foi confirmado pelos resultados da busca e não será mostrado."
+)
 
 
 class DiscoveryNotFound(Exception):
@@ -27,28 +32,63 @@ class SelectionConflict(Exception):
 class DiscoveryResult:
     record: store.DiscoveryRecord
     search_error: str | None = None
+    notice: str | None = None
 
 
-def _search_sites(
-    conn: sqlite3.Connection, providers: Providers, record: store.DiscoveryRecord, candidate_id: str
-) -> str | None:
-    """Search the chosen title and store the sites. Returns an error message or None."""
-    chosen = next(c for c in record.candidates if c.id == candidate_id)
-    try:
-        results = providers.search.search(f"{chosen.original_title} novel", limit=SITE_LIMIT)
-    except SearchError:
-        return SEARCH_FAILED_MESSAGE
-    store.replace_sites(
-        conn, record.id, [(r.title, r.url, r.snippet) for r in results[:SITE_LIMIT]]
-    )
-    conn.commit()
-    return None
+@dataclass
+class _SearchStep:
+    search_error: str | None = None
+    notice: str | None = None
 
 
 def _reload(conn: sqlite3.Connection, discovery_id: str) -> store.DiscoveryRecord:
     record = store.get(conn, discovery_id)
     assert record is not None
     return record
+
+
+def _search_and_maybe_confirm(
+    conn: sqlite3.Connection,
+    providers: Providers,
+    discovery_id: str,
+    candidate_id: str,
+) -> _SearchStep:
+    """Search for the candidate and store sites only if the title is confirmed."""
+    record = _reload(conn, discovery_id)
+    chosen = next(c for c in record.candidates if c.id == candidate_id)
+    try:
+        results = providers.search.search(f"{chosen.original_title} novel", limit=SITE_LIMIT)
+    except SearchError:
+        return _SearchStep(search_error=SEARCH_FAILED_MESSAGE)
+
+    if title_confirmed(chosen.original_title, results):
+        store.replace_sites(
+            conn,
+            discovery_id,
+            [(r.title, r.url, r.snippet) for r in results[:SITE_LIMIT]],
+        )
+        conn.commit()
+        return _SearchStep()
+
+    store.remove_candidate(conn, discovery_id, candidate_id)
+    notice = NOTICE_UNCONFIRMED
+    record = _reload(conn, discovery_id)
+    if not record.candidates:
+        store.set_outcome(conn, discovery_id, "no_published_title")
+        conn.commit()
+        return _SearchStep(notice=notice)
+
+    if len(record.candidates) == 1:
+        remaining = record.candidates[0]
+        store.set_outcome(conn, discovery_id, "single")
+        store.set_selection(conn, discovery_id, remaining.id)
+        conn.commit()
+        follow = _search_and_maybe_confirm(conn, providers, discovery_id, remaining.id)
+        return _SearchStep(notice=notice, search_error=follow.search_error)
+
+    store.set_outcome(conn, discovery_id, "ambiguous")
+    conn.commit()
+    return _SearchStep(notice=notice)
 
 
 def create_discovery(
@@ -66,13 +106,12 @@ def create_discovery(
     )
     if identification.outcome == "single":
         store.set_selection(conn, record.id, record.candidates[0].id)
-    # The title is kept even if the search below fails.
     conn.commit()
 
-    error = None
+    step = _SearchStep()
     if identification.outcome == "single":
-        error = _search_sites(conn, providers, record, record.candidates[0].id)
-    return DiscoveryResult(_reload(conn, record.id), error)
+        step = _search_and_maybe_confirm(conn, providers, record.id, record.candidates[0].id)
+    return DiscoveryResult(_reload(conn, record.id), step.search_error, step.notice)
 
 
 def select_candidate(
@@ -86,12 +125,10 @@ def select_candidate(
     if candidate_id not in {c.id for c in record.candidates}:
         raise SelectionConflict("candidate does not belong to this discovery")
 
-    # The same choice again returns what is stored. Only a search that failed (or
-    # never ran) is retried; a finished one with zero results is a valid answer.
     if record.selected_candidate_id == candidate_id and record.searched:
         return DiscoveryResult(record)
 
     store.set_selection(conn, discovery_id, candidate_id)
     conn.commit()
-    error = _search_sites(conn, providers, record, candidate_id)
-    return DiscoveryResult(_reload(conn, discovery_id), error)
+    step = _search_and_maybe_confirm(conn, providers, discovery_id, candidate_id)
+    return DiscoveryResult(_reload(conn, discovery_id), step.search_error, step.notice)

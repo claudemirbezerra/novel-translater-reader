@@ -49,6 +49,7 @@ class Discovery(BaseModel):
     selected_candidate_id: str | None = None
     sites: list[Site]
     search_error: SearchErrorBody | None = None
+    notice: str | None = None
 
 
 def _to_response(result: flow.DiscoveryResult) -> Discovery:
@@ -67,6 +68,7 @@ def _to_response(result: flow.DiscoveryResult) -> Discovery:
         search_error=(
             SearchErrorBody(message=result.search_error) if result.search_error else None
         ),
+        notice=result.notice,
     )
 
 

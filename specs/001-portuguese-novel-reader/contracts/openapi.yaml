@@ -316,6 +316,11 @@ components:
             $ref: "#/components/schemas/Site"
         search_error:
           $ref: "#/components/schemas/SearchError"
+        notice:
+          type: string
+          description: |
+            Aviso quando o título do modelo não foi confirmado pelos resultados
+            da busca, ou quando candidatas ambíguas foram removidas.
     OpenWorkRequest:
       type: object
       required: [source_url]

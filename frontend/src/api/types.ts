@@ -56,6 +56,7 @@ export interface Discovery {
   selected_candidate_id?: string | null
   sites: Site[]
   search_error?: { message: string }
+  notice?: string
 }
 
 export interface Position {

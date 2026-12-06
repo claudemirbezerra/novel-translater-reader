@@ -111,6 +111,8 @@ export default function DiscoverPage() {
         <p role="status">{NOTICES[discovery.outcome as keyof typeof NOTICES]}</p>
       )}
 
+      {discovery?.notice && <p role="status">{discovery.notice}</p>}
+
       {original && (
         <div className="result">
           <p className="original-title" lang={discovery?.target_language}>
