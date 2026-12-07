@@ -18,7 +18,7 @@ LLM_BASE_URL
 LLM_MODEL
 SEARCH_API_URL
 SEARCH_API_KEY
-FRONTEND_ORIGINS=http://localhost:5173
+FRONTEND_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 ```
 
 ## Suíte padrão

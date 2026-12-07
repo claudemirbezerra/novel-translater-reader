@@ -84,7 +84,7 @@ Preencha o `.env` (ele não é versionado):
 | `LLM_MODEL` | nome do modelo |
 | `SEARCH_API_URL` | URL da API de busca |
 | `SEARCH_API_KEY` | chave da busca |
-| `FRONTEND_ORIGINS` | origens do frontend aceitas pelo CORS (padrão `http://localhost:5173`) |
+| `FRONTEND_ORIGINS` | origens do frontend aceitas pelo CORS (padrão `http://localhost:5173` e `http://127.0.0.1:5173`) |
 | `DATABASE_PATH` | opcional; padrão `backend/data/reader.sqlite3` |
 
 Sem as chaves o app sobe, mas as ações que dependem delas respondem com um erro claro.
@@ -109,7 +109,7 @@ npm install
 npm run dev
 ```
 
-Abra `http://localhost:5173`. Se o backend estiver em outro endereço, defina `VITE_API_BASE_URL` (padrão `http://127.0.0.1:8000`). Se o frontend rodar em outra porta (por exemplo 5174, quando a 5173 está ocupada), inclua essa origem em `FRONTEND_ORIGINS`.
+Abra `http://localhost:5173` ou `http://127.0.0.1:5173`. Se o backend estiver em outro endereço, defina `VITE_API_BASE_URL` (padrão `http://127.0.0.1:8000`). Se o frontend rodar em outra porta (por exemplo 5174, quando a 5173 está ocupada), inclua essa origem em `FRONTEND_ORIGINS`.
 
 ### 4. Usar
 

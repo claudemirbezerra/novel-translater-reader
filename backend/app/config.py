@@ -22,7 +22,8 @@ class Settings(BaseSettings):
     search_api_url: str = ""
     search_api_key: str = ""
     # Comma-separated list of origins allowed by CORS.
-    frontend_origins: str = "http://localhost:5173"
+    # localhost and 127.0.0.1 are different origins; Vite prints both.
+    frontend_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     database_path: Path = BACKEND_DIR / "data" / "reader.sqlite3"
 
     @field_validator("frontend_origins")

@@ -31,7 +31,9 @@ EXPECTED_KEYS = {
     "FRONTEND_ORIGINS",
 }
 # Only the development origin of the frontend may carry a value in the example.
-ALLOWED_VALUES = {"FRONTEND_ORIGINS": "http://localhost:5173"}
+ALLOWED_VALUES = {
+    "FRONTEND_ORIGINS": "http://localhost:5173,http://127.0.0.1:5173",
+}
 
 # Shapes of real credentials: an `sk-` key, a long bearer token, or a quoted key assignment.
 SECRET_PATTERNS = [
