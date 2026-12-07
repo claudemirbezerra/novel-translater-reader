@@ -3,6 +3,9 @@
 A work is one row per ``source_url``; its chapters keep the order in which the
 links appeared on the page (``order_index`` from 0, unique inside the work).
 
+``source_title`` / ``title_pt`` on the work and ``title_pt`` on each chapter are
+nullable. ``chapter.title`` stays the source-link text.
+
 Functions do not commit. ``create`` inserts the work and every chapter in the
 caller's transaction, so a failure leaves no work behind.
 """
@@ -26,12 +29,15 @@ class ChapterRecord:
     title: str
     order_index: int
     source_url: str
+    title_pt: str | None = None
 
 
 @dataclass(frozen=True)
 class WorkSummaryRecord:
     id: str
     source_url: str
+    source_title: str | None = None
+    title_pt: str | None = None
 
 
 @dataclass
@@ -39,6 +45,8 @@ class WorkRecord:
     id: str
     source_url: str
     created_at: str
+    source_title: str | None = None
+    title_pt: str | None = None
     chapters: list[ChapterRecord] = field(default_factory=list)
 
 
@@ -54,31 +62,66 @@ def create(conn: sqlite3.Connection, source_url: str, chapters: Sequence[NewChap
         created_at=datetime.now(timezone.utc).isoformat(),
     )
     conn.execute(
-        "INSERT INTO work (id, source_url, created_at) VALUES (?, ?, ?)",
-        (work.id, work.source_url, work.created_at),
+        "INSERT INTO work (id, source_url, created_at, source_title, title_pt)"
+        " VALUES (?, ?, ?, ?, ?)",
+        (work.id, work.source_url, work.created_at, work.source_title, work.title_pt),
     )
     for order_index, new in enumerate(chapters):
         record = ChapterRecord(
-            id=_new_id(), title=new.title, order_index=order_index, source_url=new.source_url
+            id=_new_id(),
+            title=new.title,
+            order_index=order_index,
+            source_url=new.source_url,
         )
         conn.execute(
-            "INSERT INTO chapter (id, work_id, source_url, title, order_index)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (record.id, work.id, record.source_url, record.title, record.order_index),
+            "INSERT INTO chapter (id, work_id, source_url, title, title_pt, order_index)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                record.id,
+                work.id,
+                record.source_url,
+                record.title,
+                record.title_pt,
+                record.order_index,
+            ),
         )
         work.chapters.append(record)
     return work
 
 
+def update_work_titles(
+    conn: sqlite3.Connection,
+    work_id: str,
+    *,
+    source_title: str | None = None,
+    title_pt: str | None = None,
+) -> None:
+    """Persist extracted / translated work titles. Pass only the fields to set."""
+    conn.execute(
+        "UPDATE work SET source_title = COALESCE(?, source_title), title_pt = COALESCE(?, title_pt)"
+        " WHERE id = ?",
+        (source_title, title_pt, work_id),
+    )
+
+
+def update_chapter_title_pt(conn: sqlite3.Connection, chapter_id: str, title_pt: str | None) -> None:
+    """Persist a chapter's Portuguese title (null clears it)."""
+    conn.execute("UPDATE chapter SET title_pt = ? WHERE id = ?", (title_pt, chapter_id))
+
+
 def _chapters(conn: sqlite3.Connection, work_id: str) -> list[ChapterRecord]:
     rows = conn.execute(
-        "SELECT id, title, order_index, source_url FROM chapter"
+        "SELECT id, title, title_pt, order_index, source_url FROM chapter"
         " WHERE work_id = ? ORDER BY order_index",
         (work_id,),
     ).fetchall()
     return [
         ChapterRecord(
-            id=r["id"], title=r["title"], order_index=r["order_index"], source_url=r["source_url"]
+            id=r["id"],
+            title=r["title"],
+            title_pt=r["title_pt"],
+            order_index=r["order_index"],
+            source_url=r["source_url"],
         )
         for r in rows
     ]
@@ -91,6 +134,8 @@ def _work(conn: sqlite3.Connection, row: sqlite3.Row | None) -> WorkRecord | Non
         id=row["id"],
         source_url=row["source_url"],
         created_at=row["created_at"],
+        source_title=row["source_title"],
+        title_pt=row["title_pt"],
         chapters=_chapters(conn, row["id"]),
     )
 
@@ -108,6 +153,15 @@ def find_by_url(conn: sqlite3.Connection, source_url: str) -> WorkRecord | None:
 def list_all(conn: sqlite3.Connection) -> list[WorkSummaryRecord]:
     """The shelf, most recently opened first."""
     rows = conn.execute(
-        "SELECT id, source_url FROM work ORDER BY created_at DESC, rowid DESC"
+        "SELECT id, source_url, source_title, title_pt FROM work"
+        " ORDER BY created_at DESC, rowid DESC"
     ).fetchall()
-    return [WorkSummaryRecord(id=r["id"], source_url=r["source_url"]) for r in rows]
+    return [
+        WorkSummaryRecord(
+            id=r["id"],
+            source_url=r["source_url"],
+            source_title=r["source_title"],
+            title_pt=r["title_pt"],
+        )
+        for r in rows
+    ]
