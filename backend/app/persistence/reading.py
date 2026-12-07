@@ -110,6 +110,12 @@ def upsert_reading(
         " created_at = excluded.created_at",
         (chapter_id, payload, prompt_version, source_hash, created_at),
     )
+    # A shorter reading must not leave the saved point past its last paragraph.
+    conn.execute(
+        "UPDATE reading_position SET paragraph_index = ?"
+        " WHERE chapter_id = ? AND paragraph_index > ?",
+        (max(len(paragraphs) - 1, 0), chapter_id, max(len(paragraphs) - 1, 0)),
+    )
     return ReadingRecord(
         chapter_id=chapter_id,
         paragraphs=list(paragraphs),

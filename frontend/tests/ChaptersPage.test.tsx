@@ -11,6 +11,7 @@ vi.mock('../src/api/client', async (importOriginal) => ({
   openWork: vi.fn(),
   getWork: vi.fn(),
   readChapter: vi.fn(),
+  savePosition: vi.fn().mockResolvedValue(undefined),
 }))
 
 const list = vi.mocked(listWorks)
