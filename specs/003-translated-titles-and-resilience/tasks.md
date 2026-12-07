@@ -118,9 +118,9 @@ description: "Task list for translated titles and model resilience"
 
 **Purpose**: Docs and full-suite validation across stories
 
-- [ ] T023 [P] Update the “Limites conhecidos” / README note in `README.md` so 429/5xx retries and title translation behavior match the new product behavior
-- [ ] T024 [P] Align any stale prompt-version mentions in `specs/001-portuguese-novel-reader/` docs only if they claim v1 is the sole active literary prompt (prefer a short note pointing at v2 for new generations)
-- [ ] T025 Run the validation in `specs/003-translated-titles-and-resilience/quickstart.md` (`uv run pytest`, `npm test`, `npm run lint`) and fix regressions without calling a live model
+- [x] T023 [P] Update the “Limites conhecidos” / README note in `README.md` so 429/5xx retries and title translation behavior match the new product behavior
+- [x] T024 [P] Align any stale prompt-version mentions in `specs/001-portuguese-novel-reader/` docs only if they claim v1 is the sole active literary prompt (prefer a short note pointing at v2 for new generations)
+- [x] T025 Run the validation in `specs/003-translated-titles-and-resilience/quickstart.md` (`uv run pytest`, `npm test`, `npm run lint`) and fix regressions without calling a live model
 
 ---
 

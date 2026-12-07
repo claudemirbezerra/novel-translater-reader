@@ -34,7 +34,7 @@ O esperado, sem rede:
 
 - Página com capítulos grava a obra e a ordem dos links. Página sem capítulos, URL inválido ou página inacessível não grava obra.
 - O mesmo endereço devolve `already_existed: true`.
-- Abrir um capítulo em outra língua envia ao dublê o prompt literário versionado e o glossário. A segunda abertura não chama o dublê.
+- Abrir um capítulo em outra língua envia ao dublê o prompt literário versionado ativo (`literary_pt_v2` para gerações novas; ver também `specs/003-translated-titles-and-resilience/`) e o glossário. A segunda abertura não chama o dublê.
 - Texto já em português não chama o dublê.
 - Capítulo vazio, sem leitura anterior, responde `chapter_empty`. Com leitura anterior e falha nova, a leitura anterior volta com `warning`.
 - Título vazio, novel não reconhecida e novel sem título no idioma não criam sites.
