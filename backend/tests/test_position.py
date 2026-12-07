@@ -374,3 +374,49 @@ def test_failed_regeneration_does_not_move_the_saved_position(
         "chapter_id": chapter_ids[0],
         "paragraph_index": 1,
     }
+
+
+def test_a_shorter_regenerated_reading_pulls_the_saved_position_back_in_range(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+) -> None:
+    work_id, chapter_ids = _seed_work(db)
+    _store_reading(db, chapter_ids[0], FIVE_PARAGRAPHS)
+    _put(client, work_id, chapter_ids[0], 4)
+    fetch.pages[CHAPTER_URL] = _chapter_html(SOURCE_TEXT)
+    language.portuguese = False
+    llm.queue(_model_json())  # two paragraphs replace the five stored ones
+
+    reread = client.get(f"/api/works/{work_id}/chapters/{chapter_ids[0]}")
+
+    assert reread.status_code == 200
+    assert len(reread.json()["paragraphs"]) == 2
+    expected = {"chapter_id": chapter_ids[0], "paragraph_index": 1}
+    assert client.get(f"/api/works/{work_id}").json()["position"] == expected
+    assert client.get("/api/works").json()[0]["position"] == expected
+
+
+def test_a_regenerated_reading_leaves_a_position_in_range_and_other_chapters_alone(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+) -> None:
+    work_id, chapter_ids = _seed_work(db, chapters=2)
+    _store_reading(db, chapter_ids[0], FIVE_PARAGRAPHS)
+    _store_reading(db, chapter_ids[1], FIVE_PARAGRAPHS)
+    _put(client, work_id, chapter_ids[1], 4)
+    fetch.pages[CHAPTER_URL] = _chapter_html(SOURCE_TEXT)
+    language.portuguese = False
+    llm.queue(_model_json())
+
+    client.get(f"/api/works/{work_id}/chapters/{chapter_ids[0]}")
+
+    assert client.get(f"/api/works/{work_id}").json()["position"] == {
+        "chapter_id": chapter_ids[1],
+        "paragraph_index": 4,
+    }

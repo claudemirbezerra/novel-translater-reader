@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, readChapter, RequestAbortedError, savePosition } from '../api/client'
+import { ApiError, readChapter, RequestAbortedError } from '../api/client'
+import { queuePositionSave } from '../api/positionQueue'
 import type { ChapterReading, ChapterSummary, Position } from '../api/types'
 import ChapterNav from '../components/ChapterNav'
 
@@ -68,9 +69,14 @@ export default function ReaderPage({
     }
   }, [workId, chapterId])
 
+  // The reading in state can still be the previous chapter's for one render after
+  // chapterId changes; only a reading of this work and chapter counts.
+  const current =
+    reading && reading.id === chapterId && reading.work_id === workId ? reading : null
+
   useEffect(() => {
-    if (!reading || reading.paragraphs.length === 0) return
-    const last = reading.paragraphs.length - 1
+    if (!current || current.paragraphs.length === 0) return
+    const last = current.paragraphs.length - 1
     const start = Math.min(Math.max(startRef.current, 0), last)
 
     let lastSaved = -1
@@ -80,56 +86,57 @@ export default function ReaderPage({
     function persist(index: number) {
       if (index === lastSaved) return
       lastSaved = index
-      const position: Position = { chapter_id: chapterId, paragraph_index: index }
-      void (async () => {
-        try {
-          const saved = await savePosition(workId, position)
-          savedRef.current?.(saved ?? position)
-        } catch {
-          // The reader keeps reading; the next paragraph tries again.
-        }
-      })()
+      void queuePositionSave(workId, { chapter_id: chapterId, paragraph_index: index }).then(
+        (saved) => {
+          if (saved) savedRef.current?.(saved)
+        },
+      )
+    }
+
+    // First paragraph that starts on screen. A paragraph cut off at the top is not where
+    // the reader is; if only one long paragraph fills the screen, that one is.
+    function topmostParagraph(): number | null {
+      const height = window.innerHeight || document.documentElement.clientHeight
+      let spanning: number | null = null
+      for (let index = 0; index < paragraphRefs.current.length; index += 1) {
+        const element = paragraphRefs.current[index]
+        if (!element) continue
+        const { top, bottom } = element.getBoundingClientRect()
+        if (bottom <= 0) continue
+        if (top >= height) break
+        if (top >= -2) return index
+        if (spanning === null) spanning = index
+      }
+      return spanning
+    }
+
+    // Scrolling moves the reading point even when no paragraph enters or leaves the
+    // screen, and every browser has a scroll event, so there is nothing to polyfill.
+    function onScroll() {
+      const index = topmostParagraph()
+      if (index === null) return
+      pending = index
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        const settled = pending
+        pending = null
+        if (settled !== null) persist(settled)
+      }, SAVE_DELAY_MS)
     }
 
     if (start > 0) paragraphRefs.current[start]?.scrollIntoView?.({ block: 'start' })
     persist(start)
 
-    const visible = new Set<number>()
-    let observer: IntersectionObserver | undefined
-    if (typeof IntersectionObserver !== 'undefined') {
-      observer = new IntersectionObserver((entries) => {
-        for (const entry of entries) {
-          const index = paragraphRefs.current.indexOf(entry.target as HTMLParagraphElement)
-          if (index < 0) continue
-          if (entry.isIntersecting) visible.add(index)
-          else visible.delete(index)
-        }
-        if (visible.size === 0) return
-        const ordered = [...visible].sort((a, b) => a - b)
-        // A paragraph cut off at the top is not where the reader is: prefer the first
-        // one that starts inside the screen, else the first one visible at all.
-        const inside = ordered.find(
-          (index) => (paragraphRefs.current[index]?.getBoundingClientRect().top ?? 0) >= -2,
-        )
-        pending = inside ?? ordered[0]
-        clearTimeout(timer)
-        timer = setTimeout(() => {
-          const index = pending
-          pending = null
-          if (index !== null) persist(index)
-        }, SAVE_DELAY_MS)
-      })
-      for (const element of paragraphRefs.current) if (element) observer.observe(element)
-    }
-
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
     return () => {
-      observer?.disconnect()
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
       clearTimeout(timer)
       // Leaving the chapter right after a scroll must not lose the last point.
       if (pending !== null) persist(pending)
     }
-  }, [reading, workId, chapterId])
-
+  }, [current, workId, chapterId])
   // Title from the ordered list so previous/next still name the chapter when
   // the reading request is loading or failed (same error text for every chapter).
   const listTitle = chapters.find((chapter) => chapter.id === chapterId)?.title
@@ -146,15 +153,15 @@ export default function ReaderPage({
         />
       </div>
 
-      {listTitle && !reading && <h2>{listTitle}</h2>}
-      {busy && !reading && !error && <p>Carregando…</p>}
+      {listTitle && !current && <h2>{listTitle}</h2>}
+      {busy && !current && !error && <p>Carregando…</p>}
       {error && <p role="alert">{error}</p>}
-      {reading?.warning && <p role="status">{reading.warning}</p>}
+      {current?.warning && <p role="status">{current.warning}</p>}
 
-      {reading && (
-        <article aria-label={reading.title}>
-          <h2>{reading.title}</h2>
-          {reading.paragraphs.map((paragraph, index) => (
+      {current && (
+        <article aria-label={current.title}>
+          <h2>{current.title}</h2>
+          {current.paragraphs.map((paragraph, index) => (
             <p
               key={index}
               ref={(element) => {

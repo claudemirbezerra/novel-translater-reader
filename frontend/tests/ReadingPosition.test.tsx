@@ -44,51 +44,37 @@ function reading(overrides: Partial<ChapterReading> = {}): ChapterReading {
   }
 }
 
-// jsdom has no layout, no scrollIntoView, and no IntersectionObserver.
+// jsdom has no layout and no scrollIntoView. The reader measures its paragraphs with
+// getBoundingClientRect on scroll, so a test says where each paragraph sits.
 let scrolled: string[]
-let observers: FakeObserver[]
+let tops: number[]
 
-class FakeObserver {
-  targets: Element[] = []
-  callback: IntersectionObserverCallback
-  constructor(callback: IntersectionObserverCallback) {
-    this.callback = callback
-    observers.push(this)
-  }
-  observe(target: Element) {
-    this.targets.push(target)
-  }
-  unobserve() {}
-  disconnect() {}
-  takeRecords() {
-    return []
-  }
-  // Report the given paragraphs as the ones in view.
-  show(indexes: number[]) {
-    const entries = this.targets.map((target, index) => ({
-      target,
-      isIntersecting: indexes.includes(index),
-    })) as IntersectionObserverEntry[]
-    this.callback(entries, this as unknown as IntersectionObserver)
-  }
+function scrollTo(firstTops: number[]) {
+  tops = firstTops
+  window.dispatchEvent(new Event('scroll'))
 }
 
 beforeEach(() => {
   scrolled = []
-  observers = []
+  tops = []
   Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
     scrolled.push(this.textContent ?? '')
   })
-  vi.stubGlobal('IntersectionObserver', FakeObserver)
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: Element,
+  ) {
+    const index = PARAGRAPHS.indexOf(this.textContent ?? '')
+    const top = index >= 0 && tops[index] !== undefined ? tops[index] : index * 100
+    return { top, bottom: top + 80, left: 0, right: 0, width: 0, height: 80, x: 0, y: top } as DOMRect
+  })
   read.mockReset()
   save.mockReset()
   save.mockImplementation(async (_workId, position) => position)
 })
 
 afterEach(() => {
-  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
-
 function renderReader(
   props: {
     chapterId?: string
@@ -159,16 +145,47 @@ describe('ReaderPage restores and saves the reading point', () => {
     )
   })
 
-  it('saves the topmost visible paragraph when the reader scrolls', async () => {
+  it('saves the first paragraph that starts on screen when the reader scrolls', async () => {
     read.mockResolvedValue(reading())
     renderReader()
     await screen.findByRole('article')
-    await waitFor(() => expect(observers.length).toBeGreaterThan(0))
 
-    observers[observers.length - 1].show([2, 3])
+    scrollTo([-300, -200, 10, 110, 210])
 
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith('w1', { chapter_id: 'c2', paragraph_index: 2 }),
+    )
+  })
+
+  it('follows an upward scroll too, when no paragraph enters or leaves the screen', async () => {
+    read.mockResolvedValue(reading())
+    renderReader({ startParagraph: 3 })
+    await screen.findByRole('article')
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+
+    scrollTo([-50, 40, 140, 240, 340])
+
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith('w1', { chapter_id: 'c2', paragraph_index: 1 }),
+    )
+  })
+
+  it('keeps a paragraph that fills the screen as the reading point', async () => {
+    read.mockResolvedValue(reading())
+    renderReader()
+    await screen.findByRole('article')
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (
+      this: Element,
+    ) {
+      const index = PARAGRAPHS.indexOf(this.textContent ?? '')
+      const top = index === 0 ? -5000 : index === 1 ? -400 : 5000
+      return { top, bottom: top + (index === 1 ? 2000 : 80) } as DOMRect
+    })
+
+    window.dispatchEvent(new Event('scroll'))
+
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith('w1', { chapter_id: 'c2', paragraph_index: 1 }),
     )
   })
 
@@ -178,12 +195,39 @@ describe('ReaderPage restores and saves the reading point', () => {
     await screen.findByRole('article')
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
 
-    observers[observers.length - 1].show([2, 3])
+    scrollTo([-200, -100, 0, 100, 200])
     await new Promise((resolve) => setTimeout(resolve, 600))
 
     expect(save).toHaveBeenCalledTimes(1)
   })
 
+  it('saves the last point at once when the reader leaves right after scrolling', async () => {
+    read.mockResolvedValue(reading())
+    const { unmount } = renderReader()
+    await screen.findByRole('article')
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+
+    scrollTo([-300, -200, -100, 10, 110])
+    unmount()
+
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith('w1', { chapter_id: 'c2', paragraph_index: 3 }),
+    )
+  })
+
+  it('stops listening to the scroll after the reader leaves', async () => {
+    read.mockResolvedValue(reading())
+    const { unmount } = renderReader()
+    await screen.findByRole('article')
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    unmount()
+    save.mockClear()
+
+    scrollTo([-300, -200, -100, 10, 110])
+    await new Promise((resolve) => setTimeout(resolve, 500))
+
+    expect(save).not.toHaveBeenCalled()
+  })
   it('tells the parent which position was saved', async () => {
     read.mockResolvedValue(reading())
     const onPositionSaved = vi.fn()
@@ -207,16 +251,84 @@ describe('ReaderPage restores and saves the reading point', () => {
     expect(screen.getByText('Dois.')).toBeInTheDocument()
   })
 
-  it('works where the browser has no IntersectionObserver', async () => {
-    vi.stubGlobal('IntersectionObserver', undefined)
-    read.mockResolvedValue(reading())
-    renderReader({ startParagraph: 2 })
-
+  it('does not save the chapter the reader is moving to before it has loaded', async () => {
+    read.mockImplementation(async (_workId, chapterId) => {
+      if (chapterId === 'c3') throw new ApiError(502, 'unreachable', 'Falhou.')
+      return reading()
+    })
+    const view = renderReader({ startParagraph: 1 })
     await screen.findByRole('article')
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    save.mockClear()
 
-    expect(scrolled).toEqual(['Dois.'])
+    view.rerender(
+      <ReaderPage
+        workId="w1"
+        chapterId="c3"
+        chapters={chapters}
+        startParagraph={0}
+        onBack={() => {}}
+        onNavigate={() => {}}
+      />,
+    )
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(save).not.toHaveBeenCalledWith('w1', expect.objectContaining({ chapter_id: 'c3' }))
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
   })
 
+  it('applies the saves in the order they were made, even when an older one answers late', async () => {
+    read.mockResolvedValue(reading())
+    const answers: ((position: Position) => void)[] = []
+    save.mockImplementation(
+      (_workId, position) =>
+        new Promise<Position>((resolve) => {
+          answers.push(() => resolve(position))
+        }),
+    )
+    const onPositionSaved = vi.fn()
+    renderReader({ startParagraph: 1, onPositionSaved })
+    await screen.findByRole('article')
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+
+    scrollTo([-300, -200, -100, 10, 110])
+    await new Promise((resolve) => setTimeout(resolve, 500))
+
+    // The second save waits for the first: the server never sees them out of order.
+    expect(save).toHaveBeenCalledTimes(1)
+    answers[0]({ chapter_id: 'c2', paragraph_index: 1 })
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    answers[1]({ chapter_id: 'c2', paragraph_index: 3 })
+    await waitFor(() => expect(onPositionSaved).toHaveBeenCalledTimes(2))
+
+    expect(save.mock.calls.map((call) => call[1].paragraph_index)).toEqual([1, 3])
+    expect(onPositionSaved.mock.calls.map((call) => call[0].paragraph_index)).toEqual([1, 3])
+  })
+
+  it('keeps the saves of one work in order across a remount of the reader', async () => {
+    read.mockResolvedValue(reading())
+    const answers: (() => void)[] = []
+    save.mockImplementation(
+      (_workId, position) =>
+        new Promise<Position>((resolve) => {
+          answers.push(() => resolve(position))
+        }),
+    )
+    const first = renderReader({ startParagraph: 1 })
+    await screen.findByRole('article')
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    first.unmount()
+
+    renderReader({ startParagraph: 4 })
+    await screen.findByRole('article')
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    expect(save).toHaveBeenCalledTimes(1)
+    answers[0]()
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    expect(save.mock.calls[1][1].paragraph_index).toBe(4)
+    answers[1]()
+  })
   it('does not save a position for a chapter that failed to load', async () => {
     read.mockRejectedValue(new ApiError(422, 'chapter_empty', 'Este capítulo não tem texto legível.'))
     renderReader({ startParagraph: 2 })
@@ -247,7 +359,10 @@ describe('Capítulos resumes a work', () => {
   async function openShelfWork() {
     list.mockResolvedValue(shelf)
     get.mockResolvedValue(work())
-    read.mockResolvedValue(reading())
+    // The server answers with the chapter that was asked for.
+    read.mockImplementation(async (_workId, chapterId) =>
+      reading({ id: chapterId, title: chapters.find((c) => c.id === chapterId)?.title ?? chapterId }),
+    )
     const user = userEvent.setup()
     render(<ChaptersPage />)
     await user.click(await screen.findByRole('button', { name: URL_A }))
@@ -318,7 +433,6 @@ describe('Capítulos resumes a work', () => {
   })
 
   it('opens another chapter from its start', async () => {
-    read.mockResolvedValue(reading({ id: 'c3', title: 'Capítulo três', order_index: 2 }))
     const user = await openShelfWork()
     const items = await screen.findByRole('list', { name: 'Capítulos da obra' })
 
@@ -332,9 +446,6 @@ describe('Capítulos resumes a work', () => {
   })
 
   it('continues from the chapter the reader moved to, not the one first saved', async () => {
-    read.mockImplementation(async (_workId, chapterId) =>
-      reading({ id: chapterId, title: chapterId === 'c3' ? 'Capítulo três' : 'Capítulo dois' }),
-    )
     const user = await openShelfWork()
     await user.click(await screen.findByRole('button', { name: /continuar leitura/i }))
     await screen.findByRole('article')
