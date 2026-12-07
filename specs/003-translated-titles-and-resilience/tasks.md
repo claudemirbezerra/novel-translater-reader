@@ -28,8 +28,8 @@ description: "Task list for translated titles and model resilience"
 
 **Purpose**: Orientar a implementação nesta feature sobre o app já existente (sem novo scaffold)
 
-- [ ] T001 Confirm feature pointer in `.specify/feature.json` is `specs/003-translated-titles-and-resilience` and that `plan.md`, `spec.md`, `research.md`, `data-model.md`, and `contracts/` are present under that directory
-- [ ] T002 [P] Skim `specs/003-translated-titles-and-resilience/contracts/openapi-delta.md` and `contracts/client-screens.md` so later tasks apply the delta to the canonical `specs/001-portuguese-novel-reader/contracts/openapi.yaml` without inventing new paths
+- [x] T001 Confirm feature pointer in `.specify/feature.json` is `specs/003-translated-titles-and-resilience` and that `plan.md`, `spec.md`, `research.md`, `data-model.md`, and `contracts/` are present under that directory
+- [x] T002 [P] Skim `specs/003-translated-titles-and-resilience/contracts/openapi-delta.md` and `contracts/client-screens.md` so later tasks apply the delta to the canonical `specs/001-portuguese-novel-reader/contracts/openapi.yaml` without inventing new paths
 
 ---
 
