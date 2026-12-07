@@ -31,10 +31,10 @@ O navegador só fala com a API do próprio projeto. Quem busca páginas de novel
 
 ### Capítulos e leitura
 
-1. A página informada é baixada uma vez e os links de capítulo são extraídos na ordem em que aparecem. Só a página informada e os capítulos abertos são baixados; cada host recebe no máximo uma requisição a cada 1,5 s, com User-Agent próprio.
-2. Ao abrir um capítulo, o texto é extraído da página. Se já estiver em português, é mostrado como veio. Se não, o modelo escreve a versão literária com um prompt versionado (`literary_pt_v1`) e o glossário da obra (nomes e termos recorrentes, para que um nome não mude de forma entre capítulos).
+1. A página informada é baixada uma vez e os links de capítulo são extraídos na ordem em que aparecem. Só a página informada e os capítulos abertos são baixados; cada host recebe no máximo uma requisição a cada 1,5 s, com User-Agent próprio. Na mesma abertura, o app tenta extrair o nome da obra e traduzir (de forma literal) o nome e os títulos dos capítulos para o português; se a tradução de títulos falhar, a listagem continua com o texto de origem.
+2. Ao abrir um capítulo, o texto é extraído da página. Se já estiver em português, é mostrado como veio. Se não, o modelo escreve a versão literária com o prompt ativo (`literary_pt_v2`) e o glossário da obra (nomes e termos recorrentes, para que um nome não mude de forma entre capítulos). Leituras antigas geradas com `literary_pt_v1` permanecem válidas no cache enquanto a fonte e essa versão coincidirem.
 3. A resposta do modelo é validada (mesmo número de parágrafos, sem texto a menos ou a mais) antes de ser guardada.
-4. A leitura fica em cache, chaveada pelo conteúdo da página de origem e pela versão do prompt. Abrir o mesmo capítulo de novo não chama o modelo e não muda o texto. Se a página ou o prompt mudar e a nova geração falhar, a leitura anterior volta com um aviso.
+4. A leitura fica em cache, chaveada pelo conteúdo da página de origem e pela versão do prompt. Abrir o mesmo capítulo de novo não chama o modelo e não muda o texto. Se a página ou o prompt mudar e a nova geração falhar, a leitura anterior volta com um aviso (a causa fica só nos logs do servidor).
 
 ### Segurança das requisições
 
@@ -151,6 +151,7 @@ Contrato completo em [`contracts/openapi.yaml`](specs/001-portuguese-novel-reade
 ## Limites conhecidos
 
 - A qualidade da descoberta depende do modelo conhecer o título publicado no idioma original. Para novels pouco conhecidas o resultado pode ser "sem título publicado nesse idioma", e o app prefere isso a mostrar um título inventado.
-- Cada geração faz uma tentativa. Se o provedor responder com limite de cota (429) ou ficar instável (503), o capítulo mostra "Não foi possível preparar a leitura deste capítulo agora" e basta tentar de novo mais tarde. Capítulos já traduzidos não dependem do provedor.
+- Em falhas transitórias do provedor (429 ou 5xx), o backend tenta de novo até três vezes (com curta espera) antes de desistir. Se mesmo assim a geração falhar, o capítulo mostra "Não foi possível preparar a leitura deste capítulo agora" (ou mantém a leitura anterior com aviso); a causa detalhada fica nos logs do servidor. Capítulos já traduzidos não dependem do provedor.
+- A tradução dos títulos da obra/capítulos é best-effort e independente da prosa literária: se falhar, a listagem mostra o título de origem e a obra continua utilizável.
 - O app lê páginas com texto no HTML. Páginas que montam o texto só com JavaScript não são suportadas.
 - Os dados ficam num SQLite local, para uma pessoa só, sem login.
