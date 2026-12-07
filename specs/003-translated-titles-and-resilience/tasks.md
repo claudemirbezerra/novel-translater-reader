@@ -82,13 +82,13 @@ description: "Task list for translated titles and model resilience"
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T015 [P] [US2] Add failing tests that active literary prompt is `literary_pt_v2`, that cache with `literary_pt_v1` is served when source hash matches, and that a new generation stores `prompt_version=literary_pt_v2`, in `backend/tests/test_reading.py` (and prompt load coverage as needed)
-- [ ] T016 [P] [US2] Add a failing unit/fixture check that `literary_pt_v2.md` requires first-occurrence originals when `original_shown=false` (text contract / snapshot of the MUST wording) in `backend/tests/test_foundation.py` or `backend/tests/test_reading.py`
+- [x] T015 [P] [US2] Add failing tests that active literary prompt is `literary_pt_v2`, that cache with `literary_pt_v1` is served when source hash matches, and that a new generation stores `prompt_version=literary_pt_v2`, in `backend/tests/test_reading.py` (and prompt load coverage as needed)
+- [x] T016 [P] [US2] Add a failing unit/fixture check that `literary_pt_v2.md` requires first-occurrence originals when `original_shown=false` (text contract / snapshot of the MUST wording) in `backend/tests/test_foundation.py` or `backend/tests/test_reading.py`
 
 ### Implementation for User Story 2
 
-- [ ] T017 [P] [US2] Add `backend/app/prompts/literary_pt_v2.md` evolved from v1: when `original_shown=false`, MUST show Portuguese form then original in parentheses on first occurrence; never again when `original_shown=true`; do not edit `literary_pt_v1.md` in place
-- [ ] T018 [US2] Point `LITERARY` in `backend/app/prompts/__init__.py` at `literary_pt_v2` so `backend/app/domain/reading.py` uses v2 for new generations while cache keys remain `prompt_version` + `source_hash`
+- [x] T017 [P] [US2] Add `backend/app/prompts/literary_pt_v2.md` evolved from v1: when `original_shown=false`, MUST show Portuguese form then original in parentheses on first occurrence; never again when `original_shown=true`; do not edit `literary_pt_v1.md` in place
+- [x] T018 [US2] Point `LITERARY` in `backend/app/prompts/__init__.py` at `literary_pt_v2` so `backend/app/domain/reading.py` uses v2 for new generations while cache keys remain `prompt_version` + `source_hash`
 
 **Checkpoint**: User Stories 1 and 2 both work independently
 

@@ -306,9 +306,9 @@ def test_a_new_prompt_version_regenerates_a_stored_reading(
 ) -> None:
     work_id, chapter_ids = _seed_work(db)
     _translate(client, work_id, chapter_ids[0], fetch, llm, language)
-    v1 = load_prompt(LITERARY)
-    v2 = Prompt(version="literary_pt_v2", text=v1.text + "\nNova versão.")
-    monkeypatch.setattr("app.domain.reading.load_prompt", lambda _version: v2)
+    active = load_prompt(LITERARY)
+    newer = Prompt(version="literary_pt_v3", text=active.text + "\nNova versão.")
+    monkeypatch.setattr("app.domain.reading.load_prompt", lambda _version: newer)
     llm.queue(
         _model_json(
             paragraphs=["Ródjia cruzou a porta da forja.", "O martelo respondeu à bigorna."],
@@ -320,12 +320,12 @@ def test_a_new_prompt_version_regenerates_a_stored_reading(
     assert response.status_code == 200
     body = response.json()
     assert body["served_from_cache"] is False
-    assert body["prompt_version"] == "literary_pt_v2"
+    assert body["prompt_version"] == "literary_pt_v3"
     assert body["paragraphs"][0] == "Ródjia cruzou a porta da forja."
     assert len(llm.calls) == 2
-    assert llm.calls[1].system == v2.text
+    assert llm.calls[1].system == newer.text
     stored = db.execute("SELECT prompt_version FROM reading").fetchone()
-    assert stored["prompt_version"] == "literary_pt_v2"
+    assert stored["prompt_version"] == "literary_pt_v3"
 
 
 # ------------------------------------------------------------- warning
