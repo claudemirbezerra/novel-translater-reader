@@ -38,7 +38,10 @@ class FakeLlm:
     def complete(self, *, system: str, user: str) -> str:
         self.calls.append(LlmCall(system=system, user=user))
         if not self._responses:
-            raise AssertionError("FakeLlm called with no queued response")
+            # LlmError (not AssertionError) so best-effort callers such as title
+            # translation can leave fields null without breaking open_work tests
+            # that only queue literary replies for a later read_chapter.
+            raise LlmError("fake model called with no queued response")
         item = self._responses.pop(0)
         if isinstance(item, Exception):
             raise item

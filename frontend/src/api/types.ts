@@ -67,18 +67,23 @@ export interface Position {
 export interface ChapterSummary {
   id: string
   title: string
+  title_pt?: string | null
   order_index: number
 }
 
 export interface WorkSummary {
   id: string
   source_url: string
+  source_title?: string | null
+  title_pt?: string | null
   position?: Position | null
 }
 
 export interface Work {
   id: string
   source_url: string
+  source_title?: string | null
+  title_pt?: string | null
   already_existed: boolean
   chapters: ChapterSummary[]
   position?: Position | null
@@ -88,6 +93,7 @@ export interface ChapterReading {
   id: string
   work_id: string
   title: string
+  title_pt?: string | null
   order_index: number
   paragraphs: string[]
   served_from_cache: boolean

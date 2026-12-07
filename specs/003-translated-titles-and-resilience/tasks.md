@@ -58,17 +58,17 @@ description: "Task list for translated titles and model resilience"
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T007 [P] [US1] Add failing backend tests for work/chapter `title_pt` fill, Portuguese passthrough without LLM, LLM failure leaving `title_pt` null while `open_work`/`get_work` still 200, and display coalescing on chapter read in `backend/tests/test_open_work.py` and/or new `backend/tests/test_title_translate.py`
-- [ ] T008 [P] [US1] Add failing frontend tests that Capítulos shows work `title_pt` (fallback `source_title` then URL) and chapter `title_pt ?? title`, and Reader shows the same display title, in `frontend/tests/ChaptersPage.test.tsx` and `frontend/tests/ReaderPage.test.tsx`
+- [x] T007 [P] [US1] Add failing backend tests for work/chapter `title_pt` fill, Portuguese passthrough without LLM, LLM failure leaving `title_pt` null while `open_work`/`get_work` still 200, and display coalescing on chapter read in `backend/tests/test_open_work.py` and/or new `backend/tests/test_title_translate.py`
+- [x] T008 [P] [US1] Add failing frontend tests that Capítulos shows work `title_pt` (fallback `source_title` then URL) and chapter `title_pt ?? title`, and Reader shows the same display title, in `frontend/tests/ChaptersPage.test.tsx` and `frontend/tests/ReaderPage.test.tsx`
 
 ### Implementation for User Story 1
 
-- [ ] T009 [P] [US1] Extract work `source_title` from the already-fetched HTML (`og:title`, then `<title>`, then first text `<h1>`) in a new helper such as `backend/app/domain/work_title.py`, returning null when none is identifiable (no invented novel title)
-- [ ] T010 [P] [US1] Implement batch literal title translation in `backend/app/domain/title_translate.py` using only `title_translate_v1` + the existing `Llm` port: skip LLM when `LanguageId.is_portuguese`; on `LlmError` leave `title_pt` null and do not fail the work open
-- [ ] T011 [US1] Wire extraction + best-effort translate into `backend/app/domain/works.py` on `open_work` and on `get` path when `title_pt` values are still missing; persist via `backend/app/persistence/works.py`
-- [ ] T012 [US1] Expose `source_title` / `title_pt` on work responses and `title_pt` on `ChapterSummary`; coalesce `ChapterReading.title` to display in `backend/app/api/works.py` and `backend/app/api/chapters.py` per the updated OpenAPI
-- [ ] T013 [US1] Extend `frontend/src/api/types.ts` with nullable `source_title` / `title_pt` on work types and `title_pt` on `ChapterSummary` / reading as needed
-- [ ] T014 [US1] Show work Portuguese name and chapter `title_pt ?? title` on the listing (and resume label) in `frontend/src/pages/ChaptersPage.tsx`; keep Reader title aligned via API display `title` / same coalesce in `frontend/src/pages/ReaderPage.tsx` per `contracts/client-screens.md`
+- [x] T009 [P] [US1] Extract work `source_title` from the already-fetched HTML (`og:title`, then `<title>`, then first text `<h1>`) in a new helper such as `backend/app/domain/work_title.py`, returning null when none is identifiable (no invented novel title)
+- [x] T010 [P] [US1] Implement batch literal title translation in `backend/app/domain/title_translate.py` using only `title_translate_v1` + the existing `Llm` port: skip LLM when `LanguageId.is_portuguese`; on `LlmError` leave `title_pt` null and do not fail the work open
+- [x] T011 [US1] Wire extraction + best-effort translate into `backend/app/domain/works.py` on `open_work` and on `get` path when `title_pt` values are still missing; persist via `backend/app/persistence/works.py`
+- [x] T012 [US1] Expose `source_title` / `title_pt` on work responses and `title_pt` on `ChapterSummary`; coalesce `ChapterReading.title` to display in `backend/app/api/works.py` and `backend/app/api/chapters.py` per the updated OpenAPI
+- [x] T013 [US1] Extend `frontend/src/api/types.ts` with nullable `source_title` / `title_pt` on work types and `title_pt` on `ChapterSummary` / reading as needed
+- [x] T014 [US1] Show work Portuguese name and chapter `title_pt ?? title` on the listing (and resume label) in `frontend/src/pages/ChaptersPage.tsx`; keep Reader title aligned via API display `title` / same coalesce in `frontend/src/pages/ReaderPage.tsx` per `contracts/client-screens.md`
 
 **Checkpoint**: User Story 1 is functional and testable without literary v2 or LLM retries
 

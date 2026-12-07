@@ -14,6 +14,7 @@ class ChapterReading(BaseModel):
     id: str
     work_id: str
     title: str
+    title_pt: str | None = None
     order_index: int
     paragraphs: list[str]
     served_from_cache: bool
@@ -42,10 +43,13 @@ def read_chapter(
             "unreachable",
             "Não foi possível preparar a leitura deste capítulo agora. Tente de novo.",
         ) from exc
+    # Display title matches Capítulos: title_pt ?? source title.
+    display_title = result.chapter.title_pt or result.chapter.title
     return ChapterReading(
         id=result.chapter.id,
         work_id=result.work_id,
-        title=result.chapter.title,
+        title=display_title,
+        title_pt=result.chapter.title_pt,
         order_index=result.chapter.order_index,
         paragraphs=result.paragraphs,
         served_from_cache=result.served_from_cache,

@@ -257,7 +257,7 @@ def test_fake_llm_replays_queue_and_records_calls() -> None:
 
 
 def test_fake_llm_fails_loudly_when_called_unexpectedly() -> None:
-    with pytest.raises(AssertionError):
+    with pytest.raises(LlmError):
         FakeLlm().complete(system="s", user="u")
 
 

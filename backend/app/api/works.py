@@ -22,18 +22,23 @@ class OpenWorkRequest(BaseModel):
 class ChapterSummary(BaseModel):
     id: str
     title: str
+    title_pt: str | None = None
     order_index: int
 
 
 class WorkSummary(BaseModel):
     id: str
     source_url: str
+    source_title: str | None = None
+    title_pt: str | None = None
     position: Position | None = None
 
 
 class Work(BaseModel):
     id: str
     source_url: str
+    source_title: str | None = None
+    title_pt: str | None = None
     already_existed: bool
     chapters: list[ChapterSummary]
     position: Position | None = None
@@ -43,10 +48,17 @@ def _to_work(conn: sqlite3.Connection, record: store.WorkRecord, *, already_exis
     return Work(
         id=record.id,
         source_url=record.source_url,
+        source_title=record.source_title,
+        title_pt=record.title_pt,
         already_existed=already_existed,
         position=to_position(position_store.get(conn, record.id)),
         chapters=[
-            ChapterSummary(id=c.id, title=c.title, order_index=c.order_index)
+            ChapterSummary(
+                id=c.id,
+                title=c.title,
+                title_pt=c.title_pt,
+                order_index=c.order_index,
+            )
             for c in record.chapters
         ],
     )
@@ -58,6 +70,8 @@ def list_works(conn: DbDep) -> list[WorkSummary]:
         WorkSummary(
             id=w.id,
             source_url=w.source_url,
+            source_title=w.source_title,
+            title_pt=w.title_pt,
             position=to_position(position_store.get(conn, w.id)),
         )
         for w in store.list_all(conn)
@@ -84,8 +98,8 @@ def open_work(body: OpenWorkRequest, conn: DbDep, providers: ProvidersDep) -> Wo
 
 
 @router.get("/{work_id}", response_model=Work)
-def get_work(work_id: str, conn: DbDep) -> Work:
-    record = store.get(conn, work_id)
+def get_work(work_id: str, conn: DbDep, providers: ProvidersDep) -> Work:
+    record = flow.get_work(conn, providers, work_id)
     if record is None:
         raise ApiError(404, "not_found", "Obra não encontrada.")
     return _to_work(conn, record, already_existed=True)
