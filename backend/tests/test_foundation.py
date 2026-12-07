@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.errors import ApiError
 from app.persistence.db import connect, init_db
-from app.prompts import LITERARY, TITLE_IDENTIFY, load_prompt
+from app.prompts import LITERARY, TITLE_IDENTIFY, TITLE_TRANSLATE, load_prompt
 from app.providers.fakes import FakeLlm, FakePageFetch, FakeWebSearch
 from app.providers.ports import FetchError, LlmError, SearchError, SearchResult
 from tests.conftest import TEST_ORIGIN
@@ -20,12 +20,16 @@ from tests.conftest import TEST_ORIGIN
 
 
 def _work(db: sqlite3.Connection, work_id: str = "w1", url: str = "https://x.test/a") -> None:
-    db.execute("INSERT INTO work VALUES (?, ?, 'now')", (work_id, url))
+    db.execute(
+        "INSERT INTO work (id, source_url, created_at) VALUES (?, ?, 'now')",
+        (work_id, url),
+    )
 
 
 def _chapter(db: sqlite3.Connection, chapter_id: str, order_index: int, work_id: str = "w1") -> None:
     db.execute(
-        "INSERT INTO chapter VALUES (?, ?, 'https://x.test/c', 't', ?)",
+        "INSERT INTO chapter (id, work_id, source_url, title, order_index)"
+        " VALUES (?, ?, 'https://x.test/c', 't', ?)",
         (chapter_id, work_id, order_index),
     )
 
@@ -171,6 +175,28 @@ def test_init_db_adds_searched_at_to_a_database_created_before_it_existed(db_pat
     assert columns.count("searched_at") == 1
 
 
+def test_init_db_adds_title_columns_to_a_database_created_before_them(db_path: Path) -> None:
+    conn = connect(db_path)
+    conn.execute("ALTER TABLE work DROP COLUMN source_title")
+    conn.execute("ALTER TABLE work DROP COLUMN title_pt")
+    conn.execute("ALTER TABLE chapter DROP COLUMN title_pt")
+    conn.commit()
+    work_columns = {r["name"] for r in conn.execute("PRAGMA table_info(work)")}
+    chapter_columns = {r["name"] for r in conn.execute("PRAGMA table_info(chapter)")}
+    assert "source_title" not in work_columns
+    assert "title_pt" not in work_columns
+    assert "title_pt" not in chapter_columns
+
+    init_db(db_path)
+    init_db(db_path)
+
+    work_columns = [r["name"] for r in conn.execute("PRAGMA table_info(work)")]
+    chapter_columns = [r["name"] for r in conn.execute("PRAGMA table_info(chapter)")]
+    assert work_columns.count("source_title") == 1
+    assert work_columns.count("title_pt") == 1
+    assert chapter_columns.count("title_pt") == 1
+
+
 def test_discovery_does_not_touch_works(db: sqlite3.Connection) -> None:
     db.execute("INSERT INTO discovery VALUES ('d1', 't', 'ja', 'single', NULL)")
     assert db.execute("SELECT COUNT(*) FROM work").fetchone()[0] == 0
@@ -182,10 +208,19 @@ def test_discovery_does_not_touch_works(db: sqlite3.Connection) -> None:
 def test_prompt_version_is_the_file_name() -> None:
     assert load_prompt(LITERARY).version == "literary_pt_v1"
     assert load_prompt(TITLE_IDENTIFY).version == "title_identify_v1"
+    assert load_prompt(TITLE_TRANSLATE).version == "title_translate_v1"
 
 
 def test_title_prompt_is_separate_from_the_literary_prompt() -> None:
     assert load_prompt(TITLE_IDENTIFY).text != load_prompt(LITERARY).text
+    assert load_prompt(TITLE_TRANSLATE).text != load_prompt(LITERARY).text
+
+
+def test_title_translate_prompt_asks_for_literal_aligned_batch() -> None:
+    text = load_prompt(TITLE_TRANSLATE).text
+    assert "literal" in text.lower() or "literal e fiel" in text
+    assert '"titles"' in text
+    assert "mesmo número" in text or "mesma ordem" in text
 
 
 def test_title_prompt_names_exactly_the_four_outcomes() -> None:

@@ -13,6 +13,7 @@ PROMPTS_DIR = Path(__file__).parent
 
 LITERARY = "literary_pt_v1"
 TITLE_IDENTIFY = "title_identify_v1"
+TITLE_TRANSLATE = "title_translate_v1"
 
 
 @dataclass(frozen=True)

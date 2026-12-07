@@ -39,10 +39,10 @@ description: "Task list for translated titles and model resilience"
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T003 Apply the OpenAPI delta from `specs/003-translated-titles-and-resilience/contracts/openapi-delta.md` into `specs/001-portuguese-novel-reader/contracts/openapi.yaml`: add nullable `source_title` and `title_pt` on `Work`/`WorkSummary`; add nullable `title_pt` on `ChapterSummary`; document `ChapterReading.title` as display (`title_pt ??` source title) and optional nullable `title_pt`
-- [ ] T004 [P] Extend SQLite in `backend/app/persistence/schema.sql` and `_add_missing_columns` in `backend/app/persistence/db.py` with nullable columns: `work.source_title TEXT`, `work.title_pt TEXT`, `chapter.title_pt TEXT` (per `data-model.md`: all nullable; existing rows keep working with UI fallbacks)
-- [ ] T005 [P] Add versioned literal title prompt `backend/app/prompts/title_translate_v1.md` and export a constant (e.g. `TITLE_TRANSLATE = "title_translate_v1"`) from `backend/app/prompts/__init__.py` without editing shipped `literary_pt_v1.md`
-- [ ] T006 Update `WorkRecord` / `ChapterRecord` / create-list helpers in `backend/app/persistence/works.py` to read and write `source_title`, `title_pt` (work) and `title_pt` (chapter), preserving `chapter.title` as the source-link text
+- [x] T003 Apply the OpenAPI delta from `specs/003-translated-titles-and-resilience/contracts/openapi-delta.md` into `specs/001-portuguese-novel-reader/contracts/openapi.yaml`: add nullable `source_title` and `title_pt` on `Work`/`WorkSummary`; add nullable `title_pt` on `ChapterSummary`; document `ChapterReading.title` as display (`title_pt ??` source title) and optional nullable `title_pt`
+- [x] T004 [P] Extend SQLite in `backend/app/persistence/schema.sql` and `_add_missing_columns` in `backend/app/persistence/db.py` with nullable columns: `work.source_title TEXT`, `work.title_pt TEXT`, `chapter.title_pt TEXT` (per `data-model.md`: all nullable; existing rows keep working with UI fallbacks)
+- [x] T005 [P] Add versioned literal title prompt `backend/app/prompts/title_translate_v1.md` and export a constant (e.g. `TITLE_TRANSLATE = "title_translate_v1"`) from `backend/app/prompts/__init__.py` without editing shipped `literary_pt_v1.md`
+- [x] T006 Update `WorkRecord` / `ChapterRecord` / create-list helpers in `backend/app/persistence/works.py` to read and write `source_title`, `title_pt` (work) and `title_pt` (chapter), preserving `chapter.title` as the source-link text
 
 **Checkpoint**: Foundation ready — user story implementation can now begin in parallel
 

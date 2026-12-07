@@ -11,18 +11,23 @@ CREATE TABLE IF NOT EXISTS reader_preference (
 INSERT OR IGNORE INTO reader_preference (id, theme) VALUES (1, 'light');
 
 -- Work: one row per source_url.
+-- source_title / title_pt are nullable; older rows keep working with UI fallbacks.
 CREATE TABLE IF NOT EXISTS work (
-    id         TEXT PRIMARY KEY,
-    source_url TEXT NOT NULL UNIQUE,
-    created_at TEXT NOT NULL
+    id           TEXT PRIMARY KEY,
+    source_url   TEXT NOT NULL UNIQUE,
+    created_at   TEXT NOT NULL,
+    source_title TEXT,
+    title_pt     TEXT
 );
 
 -- Chapter: order_index starts at 0 and is unique inside the work.
+-- title stays the source-link text; title_pt is the Portuguese display (nullable).
 CREATE TABLE IF NOT EXISTS chapter (
     id          TEXT PRIMARY KEY,
     work_id     TEXT NOT NULL REFERENCES work (id) ON DELETE CASCADE,
     source_url  TEXT NOT NULL,
     title       TEXT NOT NULL,
+    title_pt    TEXT,
     order_index INTEGER NOT NULL CHECK (order_index >= 0),
     UNIQUE (work_id, order_index),
     -- Lets other tables prove that a chapter belongs to a given work.
