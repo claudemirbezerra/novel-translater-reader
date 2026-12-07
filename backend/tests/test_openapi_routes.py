@@ -17,7 +17,8 @@ CONTRACT = (
     / "contracts"
     / "openapi.yaml"
 )
-HTTP_METHODS = {"get", "put", "post", "delete", "patch", "head", "options"}
+# Every operation key OpenAPI 3.0 allows in a path item.
+HTTP_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 
 def _routes(paths: dict[str, dict[str, object]]) -> set[tuple[str, str]]:
