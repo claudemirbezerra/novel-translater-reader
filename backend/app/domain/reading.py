@@ -13,6 +13,7 @@ model request never holds a write lock.
 from __future__ import annotations
 
 import hashlib
+import logging
 import sqlite3
 from dataclasses import dataclass
 
@@ -27,6 +28,8 @@ from app.persistence import reading as store
 from app.persistence import works
 from app.prompts import LITERARY, load_prompt
 from app.providers.ports import FetchError, LlmError
+
+logger = logging.getLogger(__name__)
 
 
 class ChapterNotFound(Exception):
@@ -241,6 +244,11 @@ def read_chapter(
         )
     except (LlmError, ValidationError) as exc:
         if prior is not None:
+            logger.warning(
+                "keeping prior reading after model/validation failure: %s",
+                exc,
+                exc_info=exc,
+            )
             return ChapterReadingResult(
                 chapter=chapter,
                 work_id=work_id,
@@ -268,6 +276,11 @@ def read_chapter(
         # Glossary conflict that slipped past validation: treat as generation failure.
         conn.rollback()
         if prior is not None:
+            logger.warning(
+                "keeping prior reading after glossary conflict: %s",
+                exc,
+                exc_info=exc,
+            )
             return ChapterReadingResult(
                 chapter=chapter,
                 work_id=work_id,

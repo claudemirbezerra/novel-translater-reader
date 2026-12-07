@@ -1,11 +1,15 @@
 """Routes for reading one chapter: GET /api/works/{work_id}/chapters/{chapter_id}."""
 
+import logging
+
 from fastapi import APIRouter
 from pydantic import BaseModel
 
 from app.deps import DbDep, ProvidersDep
 from app.domain import reading as flow
 from app.errors import ApiError
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/works", tags=["chapters"])
 
@@ -38,6 +42,7 @@ def read_chapter(
             "Este capítulo não tem texto legível.",
         ) from exc
     except flow.GenerationFailed as exc:
+        logger.exception("chapter generation failed: %s", exc)
         raise ApiError(
             502,
             "unreachable",

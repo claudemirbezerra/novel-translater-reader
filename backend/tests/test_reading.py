@@ -270,6 +270,68 @@ def test_rejected_model_answer_without_prior_reading_is_an_error(
     assert db.execute("SELECT COUNT(*) FROM reading").fetchone()[0] == 0
 
 
+def test_generation_failed_502_logs_cause_and_keeps_friendly_message(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+    caplog,
+) -> None:
+    import logging
+
+    work_id, chapter_ids = _seed_work(db)
+    chapter_id = chapter_ids[0]
+    fetch.pages[CHAPTER_URL] = _chapter_html(SOURCE_TEXT)
+    language.portuguese = False
+    llm.fail_next("provider down for diagnostics")
+
+    with caplog.at_level(logging.ERROR, logger="app.api.chapters"):
+        response = client.get(f"/api/works/{work_id}/chapters/{chapter_id}")
+
+    assert response.status_code == 502
+    body = response.json()
+    assert body["code"] == "unreachable"
+    assert body["message"] == (
+        "Não foi possível preparar a leitura deste capítulo agora. Tente de novo."
+    )
+    assert "provider down for diagnostics" not in body["message"]
+    assert any("provider down for diagnostics" in record.getMessage() for record in caplog.records)
+    assert any(record.exc_info for record in caplog.records)
+
+
+def test_prior_reading_fallback_logs_warning_with_cause(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+    caplog,
+) -> None:
+    import logging
+
+    work_id, chapter_ids = _seed_work(db)
+    chapter_id = chapter_ids[0]
+    fetch.pages[CHAPTER_URL] = _chapter_html(SOURCE_TEXT)
+    language.portuguese = False
+    llm.queue(_model_json())
+    assert client.get(f"/api/works/{work_id}/chapters/{chapter_id}").status_code == 200
+
+    fetch.pages[CHAPTER_URL] = _chapter_html(
+        "Rodja walked into the forge again.\n\nThe hammer rang twice against the anvil."
+    )
+    llm.fail_next("transient model failure")
+
+    with caplog.at_level(logging.WARNING, logger="app.domain.reading"):
+        response = client.get(f"/api/works/{work_id}/chapters/{chapter_id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["warning"] == "A nova geração falhou; mantendo a leitura anterior."
+    assert "transient model failure" not in (body["warning"] or "")
+    assert any("transient model failure" in record.getMessage() for record in caplog.records)
+
+
 def test_active_literary_prompt_is_v2() -> None:
     assert LITERARY == "literary_pt_v2"
     assert load_prompt(LITERARY).version == "literary_pt_v2"

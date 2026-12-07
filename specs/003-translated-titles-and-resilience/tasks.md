@@ -102,13 +102,13 @@ description: "Task list for translated titles and model resilience"
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T019 [P] [US3] Extend `backend/tests/test_llm_adapter.py` with failing cases: 429 then 200 → success and request count > 1; three 503s → `LlmError`; 401/400 → exactly one request; injectable sleep so tests do not wait real 0.5s/1s
-- [ ] T020 [P] [US3] Add failing API/domain tests that `GenerationFailed` → 502 logs the cause and keeps the friendly message, and that keeping a prior reading after `LlmError` also logs a warning with cause, in `backend/tests/test_reading.py` (caplog)
+- [x] T019 [P] [US3] Extend `backend/tests/test_llm_adapter.py` with failing cases: 429 then 200 → success and request count > 1; three 503s → `LlmError`; 401/400 → exactly one request; injectable sleep so tests do not wait real 0.5s/1s
+- [x] T020 [P] [US3] Add failing API/domain tests that `GenerationFailed` → 502 logs the cause and keeps the friendly message, and that keeping a prior reading after `LlmError` also logs a warning with cause, in `backend/tests/test_reading.py` (caplog)
 
 ### Implementation for User Story 3
 
-- [ ] T021 [US3] Implement up to 3 attempts in `backend/app/providers/llm.py` (`ChatCompletionsLlm.complete`): retry only on HTTP 429 or 5xx with waits 0.5s then 1.0s (injectable sleeper); other 4xx and transport errors fail immediately with `LlmError` that includes status when present and never leaks the API key
-- [ ] T022 [US3] Log the chained cause with `logger.exception` / `logger.error` when mapping `GenerationFailed` to 502 in `backend/app/api/chapters.py`, and `logger.warning` with cause in `backend/app/domain/reading.py` when falling back to a prior reading after model/validation failure; keep client messages unchanged
+- [x] T021 [US3] Implement up to 3 attempts in `backend/app/providers/llm.py` (`ChatCompletionsLlm.complete`): retry only on HTTP 429 or 5xx with waits 0.5s then 1.0s (injectable sleeper); other 4xx and transport errors fail immediately with `LlmError` that includes status when present and never leaks the API key
+- [x] T022 [US3] Log the chained cause with `logger.exception` / `logger.error` when mapping `GenerationFailed` to 502 in `backend/app/api/chapters.py`, and `logger.warning` with cause in `backend/app/domain/reading.py` when falling back to a prior reading after model/validation failure; keep client messages unchanged
 
 **Checkpoint**: All three user stories are independently functional
 
