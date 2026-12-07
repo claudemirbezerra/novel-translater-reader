@@ -139,7 +139,9 @@ export default function ReaderPage({
   }, [current, workId, chapterId])
   // Title from the ordered list so previous/next still name the chapter when
   // the reading request is loading or failed (same error text for every chapter).
-  const listTitle = chapters.find((chapter) => chapter.id === chapterId)?.title
+  // Prefer title_pt so Capítulos and Reader stay aligned before the API responds.
+  const listChapter = chapters.find((chapter) => chapter.id === chapterId)
+  const listTitle = listChapter ? listChapter.title_pt || listChapter.title : undefined
 
   return (
     <section className="reader">

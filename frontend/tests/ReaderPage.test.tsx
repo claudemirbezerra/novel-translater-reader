@@ -72,6 +72,30 @@ describe('ReaderPage', () => {
     expect(screen.getByRole('heading', { name: 'Chapter 1' })).toBeInTheDocument()
   })
 
+  it('prefers chapter title_pt while loading and matches API display title', async () => {
+    const titledChapters: ChapterSummary[] = [
+      { id: 'c1', title: '第1話', title_pt: 'Capítulo 1', order_index: 0 },
+      { id: 'c2', title: '第2話', title_pt: 'Capítulo 2', order_index: 1 },
+    ]
+    let finish: (value: ChapterReading) => void = () => {}
+    read.mockReturnValue(new Promise<ChapterReading>((resolve) => (finish = resolve)))
+    render(
+      <ReaderPage
+        workId="w1"
+        chapterId="c1"
+        chapters={titledChapters}
+        onBack={() => {}}
+        onNavigate={() => {}}
+      />,
+    )
+
+    expect(await screen.findByRole('heading', { name: 'Capítulo 1' })).toBeInTheDocument()
+    finish(reading({ title: 'Capítulo 1', title_pt: 'Capítulo 1' }))
+    const article = await screen.findByRole('article')
+    expect(article).toHaveAttribute('aria-label', 'Capítulo 1')
+    expect(screen.getByRole('heading', { name: 'Capítulo 1' })).toBeInTheDocument()
+  })
+
   it('shows chapter_empty without inventing paragraphs', async () => {
     read.mockRejectedValue(
       new ApiError(422, 'chapter_empty', 'Este capítulo não tem texto legível.'),

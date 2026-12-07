@@ -268,6 +268,66 @@ describe('opening a chapter to read', () => {
   })
 })
 
+describe('translated titles (US1)', () => {
+  it('shows the work Portuguese name and chapter title_pt on the listing', async () => {
+    const user = await renderPage([])
+    open.mockResolvedValue(
+      work({
+        source_title: 'ロディヤ・ザ・ハンマー',
+        title_pt: 'Ródjia, o Martelo',
+        chapters: [
+          { id: 'c1', title: '第1話', title_pt: 'Capítulo 1', order_index: 0 },
+          { id: 'c2', title: '第2話', title_pt: 'Capítulo 2', order_index: 1 },
+        ],
+      }),
+    )
+
+    await submit(user, URL_A)
+
+    expect(await screen.findByRole('heading', { name: 'Ródjia, o Martelo' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ródjia, o Martelo' })).toBeInTheDocument()
+    const chapters = screen.getByRole('list', { name: 'Capítulos da obra' })
+    expect(within(chapters).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Capítulo 1',
+      'Capítulo 2',
+    ])
+  })
+
+  it('falls back to source title then URL when title_pt is missing', async () => {
+    const user = await renderPage([])
+    open.mockResolvedValue(
+      work({
+        source_title: 'Rodya the Hammer',
+        title_pt: null,
+        chapters: [{ id: 'c1', title: 'Chapter 1', title_pt: null, order_index: 0 }],
+      }),
+    )
+
+    await submit(user, URL_A)
+
+    expect(await screen.findByRole('heading', { name: 'Rodya the Hammer' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Chapter 1' })).toBeInTheDocument()
+  })
+
+  it('uses title_pt on the resume label', async () => {
+    const user = await renderPage([])
+    open.mockResolvedValue(
+      work({
+        title_pt: 'Ródjia, o Martelo',
+        position: { chapter_id: 'c1', paragraph_index: 2 },
+        chapters: [
+          { id: 'c1', title: '第1話', title_pt: 'Capítulo 1', order_index: 0 },
+          { id: 'c2', title: '第2話', title_pt: 'Capítulo 2', order_index: 1 },
+        ],
+      }),
+    )
+
+    await submit(user, URL_A)
+
+    expect(await screen.findByRole('button', { name: /Continuar leitura: Capítulo 1/ })).toBeInTheDocument()
+  })
+})
+
 describe('shelf races and stale errors', () => {
   it('keeps a work opened while the first shelf request is still pending', async () => {
     let finish: (works: WorkSummary[]) => void = () => {}

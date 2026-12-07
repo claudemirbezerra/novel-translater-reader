@@ -10,6 +10,18 @@ function messageOf(error: unknown): string {
   return error instanceof ApiError ? error.message : GENERIC_ERROR
 }
 
+function workDisplayName(work: {
+  title_pt?: string | null
+  source_title?: string | null
+  source_url: string
+}): string {
+  return work.title_pt || work.source_title || work.source_url
+}
+
+function chapterDisplayTitle(chapter: { title_pt?: string | null; title: string }): string {
+  return chapter.title_pt || chapter.title
+}
+
 // Capítulos: the shelf of works already opened, the address form, and the chapter
 // list of one work in page order. Opening a chapter shows the literary reading.
 // Only the backend API is called (constitution, V).
@@ -61,7 +73,15 @@ export default function ChaptersPage() {
       setShelf((current) =>
         (current ?? []).some((w) => w.id === opened.id)
           ? current
-          : [{ id: opened.id, source_url: opened.source_url }, ...(current ?? [])],
+          : [
+              {
+                id: opened.id,
+                source_url: opened.source_url,
+                source_title: opened.source_title,
+                title_pt: opened.title_pt,
+              },
+              ...(current ?? []),
+            ],
       )
       if (opened.already_existed) setNotice('Esta obra já estava na prateleira.')
     } catch (e) {
@@ -78,7 +98,21 @@ export default function ChaptersPage() {
     setBusy(true)
     setError(null)
     try {
-      setWork(await getWork(workId))
+      const opened = await getWork(workId)
+      setWork(opened)
+      setShelf((current) =>
+        current === null
+          ? current
+          : current.map((item) =>
+              item.id === opened.id
+                ? {
+                    ...item,
+                    source_title: opened.source_title,
+                    title_pt: opened.title_pt,
+                  }
+                : item,
+            ),
+      )
     } catch (e) {
       setError(messageOf(e))
     } finally {
@@ -166,7 +200,7 @@ export default function ChaptersPage() {
                 aria-current={item.id === work?.id ? 'true' : undefined}
                 onClick={() => void onPick(item.id)}
               >
-                {item.source_url}
+                {workDisplayName(item)}
               </button>
               {item.position && (
                 <span className="shelf-position">
@@ -180,7 +214,7 @@ export default function ChaptersPage() {
 
       {work && (
         <div className="result">
-          <h3>Capítulos da obra</h3>
+          <h3>{workDisplayName(work)}</h3>
           {resumeAt && resumeChapter && (
             <button
               type="button"
@@ -188,7 +222,8 @@ export default function ChaptersPage() {
               disabled={busy}
               onClick={() => openChapter(resumeChapter.id)}
             >
-              Continuar leitura: {resumeChapter.title} (parágrafo {resumeAt.paragraph_index + 1})
+              Continuar leitura: {chapterDisplayTitle(resumeChapter)} (parágrafo{' '}
+              {resumeAt.paragraph_index + 1})
             </button>
           )}
           <ol className="chapter-list" aria-label="Capítulos da obra">
@@ -199,7 +234,7 @@ export default function ChaptersPage() {
                   disabled={busy}
                   onClick={() => openChapter(chapter.id)}
                 >
-                  {chapter.title}
+                  {chapterDisplayTitle(chapter)}
                 </button>
               </li>
             ))}
