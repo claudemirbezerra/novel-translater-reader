@@ -5,7 +5,8 @@ This checks, without any network:
 
 - ``.env.example`` lists the expected variables once each and holds no real value;
 - Git's *effective* ignore result: ``.env`` is ignored and ``.env.example`` is not;
-- no env file other than the example is tracked, or ever was in any commit;
+- no env file other than the example is tracked, or ever was in any commit of the history
+  this checkout has (a shallow clone, as CI often makes, cannot answer, so that one test skips);
 - no tracked text file holds a key-shaped literal.
 
 The literal scan is a heuristic for the usual provider key shapes. It narrows the risk;
@@ -85,6 +86,13 @@ def _git_checkout_or_skip() -> None:
         pytest.skip("not a git checkout")
 
 
+def history_is_complete() -> bool:
+    """True only when Git can say the clone is not shallow. A shallow clone lacks older
+    commits, so an old ``.env`` could hide there; an unanswered question counts as shallow."""
+    result = _git("rev-parse", "--is-shallow-repository")
+    return result.returncode == 0 and result.stdout.strip() == "false"
+
+
 def _is_env_file(path: str) -> bool:
     name = Path(path).name
     return name == ".env" or name.startswith(".env.")
@@ -141,6 +149,30 @@ def test_the_scan_leaves_ordinary_text_alone(text: str) -> None:
     assert secret_hits(text) == []
 
 
+def _fake_git(output: str, returncode: int = 0):
+    def run(*_args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(["git"], returncode, stdout=output, stderr="")
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("output", "returncode", "complete"),
+    [
+        ("false\n", 0, True),
+        ("true\n", 0, False),  # a shallow clone
+        ("", 129, False),  # a git too old to know the question
+        ("something else\n", 0, False),
+    ],
+)
+def test_only_a_clone_git_calls_complete_counts_as_whole_history(
+    monkeypatch: pytest.MonkeyPatch, output: str, returncode: int, complete: bool
+) -> None:
+    monkeypatch.setattr(f"{__name__}._git", _fake_git(output, returncode))
+
+    assert history_is_complete() is complete
+
+
 # ------------------------------------------------------------------ .env.example
 
 
@@ -190,6 +222,8 @@ def test_no_env_file_other_than_the_example_is_tracked() -> None:
 
 def test_no_env_file_other_than_the_example_was_ever_committed() -> None:
     _git_checkout_or_skip()
+    if not history_is_complete():
+        pytest.skip("shallow clone: older commits are missing, so the history cannot be checked")
 
     # Every path touched by any commit on any branch, including files since deleted.
     log = _git("log", "--all", "--name-only", "--pretty=format:")

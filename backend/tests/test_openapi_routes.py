@@ -2,13 +2,22 @@
 
 The contract is specs/001-portuguese-novel-reader/contracts/openapi.yaml. Frontend
 and backend meet only there, so a route added, renamed, or dropped on one side
-only must fail here. FastAPI's own documentation routes are not part of the product.
+only must fail here, and that includes a route hidden from FastAPI's own schema
+(``include_in_schema=False``) that is still callable.
+
+The app side is read from the routes the app really serves, not from the schema
+it publishes. FastAPI groups included routers behind a wrapper, so the walk below
+unwraps it. An unrecognized kind of route fails the test on purpose: silently
+skipping it would let a callable endpoint escape the comparison.
 """
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import yaml
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
+from fastapi.routing import APIRoute
+from starlette.routing import BaseRoute, Route
 
 CONTRACT = (
     Path(__file__).resolve().parents[2]
@@ -19,9 +28,12 @@ CONTRACT = (
 )
 # Every operation key OpenAPI 3.0 allows in a path item.
 HTTP_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+# FastAPI's own documentation pages, added as plain Starlette routes. Not product routes.
+FRAMEWORK_PATHS = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
 
 
-def _routes(paths: dict[str, dict[str, object]]) -> set[tuple[str, str]]:
+def _contract_routes() -> set[tuple[str, str]]:
+    paths = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))["paths"]
     return {
         (method.upper(), path)
         for path, item in paths.items()
@@ -30,14 +42,32 @@ def _routes(paths: dict[str, dict[str, object]]) -> set[tuple[str, str]]:
     }
 
 
-def _contract_routes() -> set[tuple[str, str]]:
-    return _routes(yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))["paths"])
+def _served(routes: list[BaseRoute]) -> Iterator[tuple[str, set[str]]]:
+    """(path, methods) of every endpoint, whether or not it is in the published schema."""
+    for route in routes:
+        if isinstance(route, APIRoute):
+            yield route.path, set(route.methods)
+        elif hasattr(route, "effective_route_contexts"):
+            # A router included in the app: its endpoints carry the full prefixed path.
+            for endpoint in route.effective_route_contexts():
+                yield endpoint.path, set(endpoint.methods)
+        elif isinstance(route, Route) and route.path in FRAMEWORK_PATHS:
+            continue
+        else:
+            raise AssertionError(
+                f"unrecognized route {type(route).__name__} at {getattr(route, 'path', '?')}: "
+                "teach this test how to read it, so the endpoint is compared"
+            )
 
 
 def _app_routes(app: FastAPI) -> set[tuple[str, str]]:
-    # The schema FastAPI builds from the routers it serves; it leaves out its own
-    # documentation pages (/docs, /redoc, /openapi.json).
-    return _routes(app.openapi()["paths"])
+    return {
+        (method, path)
+        for path, methods in _served(app.routes)
+        for method in methods
+        if method.lower() in HTTP_METHODS
+    }
+
 
 def test_the_contract_file_is_found_and_lists_routes() -> None:
     assert CONTRACT.is_file()
@@ -54,3 +84,36 @@ def test_the_app_serves_no_route_the_contract_does_not_describe(app: FastAPI) ->
     extra = _app_routes(app) - _contract_routes()
 
     assert not extra, f"served but not in the contract: {sorted(extra)}"
+
+
+def test_a_callable_route_hidden_from_the_schema_is_still_compared(app: FastAPI) -> None:
+    """``include_in_schema=False`` hides a route from /openapi.json, not from callers."""
+
+    @app.get("/api/secret-direct", include_in_schema=False)
+    def direct() -> dict[str, str]:
+        return {}
+
+    router = APIRouter()
+
+    @router.get("/api/secret-included", include_in_schema=False)
+    def included() -> dict[str, str]:
+        return {}
+
+    app.include_router(router)
+
+    extra = _app_routes(app) - _contract_routes()
+
+    assert extra == {("GET", "/api/secret-direct"), ("GET", "/api/secret-included")}
+    assert "/api/secret-direct" not in app.openapi()["paths"]
+    assert "/api/secret-included" not in app.openapi()["paths"]
+
+
+def test_an_unrecognized_kind_of_route_fails_instead_of_being_skipped(app: FastAPI) -> None:
+    app.mount("/static-files", app=lambda scope, receive, send: None)
+
+    try:
+        _app_routes(app)
+    except AssertionError as error:
+        assert "unrecognized route" in str(error)
+    else:
+        raise AssertionError("a mounted app slipped past the comparison")
