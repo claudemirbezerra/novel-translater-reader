@@ -119,3 +119,25 @@ button:disabled {
     flex: 0 0 auto;
   }
 }
+
+.shelf-position,
+.resume {
+  font: inherit;
+}
+
+.shelf-position {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.85rem;
+  color: var(--reader-muted);
+}
+
+.resume {
+  width: 100%;
+  min-height: 2.75rem;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

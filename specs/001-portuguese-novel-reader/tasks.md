@@ -171,13 +171,13 @@ description: "Task list for the Portuguese novel reader"
 
 ### Tests for User Story 6 ⚠️
 
-- [ ] T039 [P] [US6] Add failing tests for paragraph restore, cache hit without a second model call, regeneration when source hash or prompt version changes, and `warning` when regeneration fails but a prior reading exists in `backend/tests/test_position.py`
+- [X] T039 [P] [US6] Add failing tests for paragraph restore, cache hit without a second model call, regeneration when source hash or prompt version changes, and `warning` when regeneration fails but a prior reading exists in `backend/tests/test_position.py`
 
 ### Implementation for User Story 6
 
-- [ ] T040 [US6] Persist one ReadingPosition per work in `backend/app/persistence/position.py`, with `paragraph_index` at least 0 and limited to the last stored paragraph
-- [ ] T041 [US6] Implement `PUT /api/works/{work_id}/position` in `backend/app/api/position.py` and return that position from `GET /api/works/{work_id}`
-- [ ] T042 [US6] Restore the saved paragraph when the reader page loads in `frontend/src/pages/ReaderPage.tsx`
+- [X] T040 [US6] Persist one ReadingPosition per work in `backend/app/persistence/position.py`, with `paragraph_index` at least 0 and limited to the last stored paragraph
+- [X] T041 [US6] Implement `PUT /api/works/{work_id}/position` in `backend/app/api/position.py` and return that position from `GET /api/works/{work_id}`
+- [X] T042 [US6] Restore the saved paragraph when the reader page loads in `frontend/src/pages/ReaderPage.tsx`
 
 **Checkpoint**: Rereading and resume work for an already translated chapter
 

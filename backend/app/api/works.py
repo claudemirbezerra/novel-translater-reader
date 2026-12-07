@@ -1,11 +1,15 @@
 """Routes for specs/001-portuguese-novel-reader/contracts/openapi.yaml: works."""
 
+import sqlite3
+
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from app.api.position import Position, to_position
 from app.deps import DbDep, ProvidersDep
 from app.domain import works as flow
 from app.errors import ApiError
+from app.persistence import position as position_store
 from app.persistence import works as store
 
 router = APIRouter(prefix="/api/works", tags=["works"])
@@ -24,6 +28,7 @@ class ChapterSummary(BaseModel):
 class WorkSummary(BaseModel):
     id: str
     source_url: str
+    position: Position | None = None
 
 
 class Work(BaseModel):
@@ -31,13 +36,15 @@ class Work(BaseModel):
     source_url: str
     already_existed: bool
     chapters: list[ChapterSummary]
+    position: Position | None = None
 
 
-def _to_work(record: store.WorkRecord, *, already_existed: bool) -> Work:
+def _to_work(conn: sqlite3.Connection, record: store.WorkRecord, *, already_existed: bool) -> Work:
     return Work(
         id=record.id,
         source_url=record.source_url,
         already_existed=already_existed,
+        position=to_position(position_store.get(conn, record.id)),
         chapters=[
             ChapterSummary(id=c.id, title=c.title, order_index=c.order_index)
             for c in record.chapters
@@ -47,7 +54,14 @@ def _to_work(record: store.WorkRecord, *, already_existed: bool) -> Work:
 
 @router.get("", response_model=list[WorkSummary])
 def list_works(conn: DbDep) -> list[WorkSummary]:
-    return [WorkSummary(id=w.id, source_url=w.source_url) for w in store.list_all(conn)]
+    return [
+        WorkSummary(
+            id=w.id,
+            source_url=w.source_url,
+            position=to_position(position_store.get(conn, w.id)),
+        )
+        for w in store.list_all(conn)
+    ]
 
 
 @router.post("", response_model=Work)
@@ -66,7 +80,7 @@ def open_work(body: OpenWorkRequest, conn: DbDep, providers: ProvidersDep) -> Wo
         raise ApiError(
             422, "no_chapters", "Essa página não apresenta uma lista de capítulos."
         ) from exc
-    return _to_work(opened.work, already_existed=opened.already_existed)
+    return _to_work(conn, opened.work, already_existed=opened.already_existed)
 
 
 @router.get("/{work_id}", response_model=Work)
@@ -74,4 +88,4 @@ def get_work(work_id: str, conn: DbDep) -> Work:
     record = store.get(conn, work_id)
     if record is None:
         raise ApiError(404, "not_found", "Obra não encontrada.")
-    return _to_work(record, already_existed=True)
+    return _to_work(conn, record, already_existed=True)

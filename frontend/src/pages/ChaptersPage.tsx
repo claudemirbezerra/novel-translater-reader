@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError, getWork, listWorks, openWork } from '../api/client'
-import type { Work, WorkSummary } from '../api/types'
+import type { Position, Work, WorkSummary } from '../api/types'
 import ReaderPage from './ReaderPage'
 
 const GENERIC_ERROR = 'Algo deu errado. Tente de novo.'
@@ -19,6 +19,7 @@ export default function ChaptersPage() {
   const [url, setUrl] = useState('')
   const [work, setWork] = useState<Work | null>(null)
   const [openChapterId, setOpenChapterId] = useState<string | null>(null)
+  const [startParagraph, setStartParagraph] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -87,14 +88,39 @@ export default function ChaptersPage() {
 
   const chapters = work ? [...work.chapters].sort((a, b) => a.order_index - b.order_index) : []
 
+  // Opening the chapter where the reader stopped goes back to that paragraph;
+  // any other chapter opens at its start.
+  function openChapter(chapterId: string) {
+    const saved = work?.position
+    setStartParagraph(saved?.chapter_id === chapterId ? saved.paragraph_index : 0)
+    setOpenChapterId(chapterId)
+  }
+
+  // The reader saved a new point: the work and its shelf entry follow it.
+  function onPositionSaved(workId: string, position: Position) {
+    setWork((current) => (current?.id === workId ? { ...current, position } : current))
+    setShelf((current) =>
+      current === null
+        ? current
+        : current.map((item) => (item.id === workId ? { ...item, position } : item)),
+    )
+  }
+
+  const resumeAt = work?.position
+  const resumeChapter = resumeAt ? chapters.find((c) => c.id === resumeAt.chapter_id) : undefined
   if (work && openChapterId) {
     return (
       <ReaderPage
         workId={work.id}
         chapterId={openChapterId}
         chapters={chapters}
+        startParagraph={startParagraph}
+        onPositionSaved={(position) => onPositionSaved(work.id, position)}
         onBack={() => setOpenChapterId(null)}
-        onNavigate={setOpenChapterId}
+        onNavigate={(chapterId) => {
+          setStartParagraph(0)
+          setOpenChapterId(chapterId)
+        }}
       />
     )
   }
@@ -142,6 +168,11 @@ export default function ChaptersPage() {
               >
                 {item.source_url}
               </button>
+              {item.position && (
+                <span className="shelf-position">
+                  Parou no parágrafo {item.position.paragraph_index + 1}
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -150,13 +181,23 @@ export default function ChaptersPage() {
       {work && (
         <div className="result">
           <h3>Capítulos da obra</h3>
+          {resumeAt && resumeChapter && (
+            <button
+              type="button"
+              className="resume"
+              disabled={busy}
+              onClick={() => openChapter(resumeChapter.id)}
+            >
+              Continuar leitura: {resumeChapter.title} (parágrafo {resumeAt.paragraph_index + 1})
+            </button>
+          )}
           <ol className="chapter-list" aria-label="Capítulos da obra">
             {chapters.map((chapter) => (
               <li key={chapter.id}>
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => setOpenChapterId(chapter.id)}
+                  onClick={() => openChapter(chapter.id)}
                 >
                   {chapter.title}
                 </button>
