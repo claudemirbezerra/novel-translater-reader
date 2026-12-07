@@ -29,6 +29,7 @@ function renderReader(
 vi.mock('../src/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/api/client')>()),
   readChapter: vi.fn(),
+  savePosition: vi.fn().mockResolvedValue(undefined),
 }))
 
 const read = vi.mocked(readChapter)
