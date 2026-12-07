@@ -270,6 +270,90 @@ def test_rejected_model_answer_without_prior_reading_is_an_error(
     assert db.execute("SELECT COUNT(*) FROM reading").fetchone()[0] == 0
 
 
+def test_active_literary_prompt_is_v2() -> None:
+    assert LITERARY == "literary_pt_v2"
+    assert load_prompt(LITERARY).version == "literary_pt_v2"
+
+
+def test_new_generation_stores_literary_pt_v2(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+) -> None:
+    work_id, chapter_ids = _seed_work(db)
+    chapter_id = chapter_ids[0]
+    fetch.pages[CHAPTER_URL] = _chapter_html(SOURCE_TEXT)
+    language.portuguese = False
+    llm.queue(_model_json())
+
+    body = client.get(f"/api/works/{work_id}/chapters/{chapter_id}").json()
+
+    assert body["prompt_version"] == "literary_pt_v2"
+    assert body["served_from_cache"] is False
+    stored = db.execute(
+        "SELECT prompt_version FROM reading WHERE chapter_id = ?", (chapter_id,)
+    ).fetchone()
+    assert stored["prompt_version"] == "literary_pt_v2"
+    assert llm.calls[0].system == load_prompt("literary_pt_v2").text
+
+
+def test_literary_pt_v1_cache_is_served_when_source_hash_matches(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+    monkeypatch,
+) -> None:
+    """Older v1 readings stay valid for the v1 cache key (source_hash + prompt_version)."""
+    import hashlib
+
+    from app.domain.extract_text import extract_main_text
+    from app.persistence import reading as store
+    from app.prompts import Prompt
+
+    work_id, chapter_ids = _seed_work(db)
+    chapter_id = chapter_ids[0]
+    html = _chapter_html(SOURCE_TEXT)
+    fetch.pages[CHAPTER_URL] = html
+    language.portuguese = False
+
+    text = extract_main_text(html)
+    source_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    store.upsert_source(
+        db,
+        chapter_id=chapter_id,
+        text=text,
+        content_hash=source_hash,
+        is_portuguese=False,
+    )
+    store.upsert_reading(
+        db,
+        chapter_id=chapter_id,
+        paragraphs=["Ródjia entrou na forja.", "O martelo ecoou uma vez contra a bigorna."],
+        prompt_version="literary_pt_v1",
+        source_hash=source_hash,
+    )
+    db.commit()
+
+    v1 = load_prompt("literary_pt_v1")
+    monkeypatch.setattr(
+        "app.domain.reading.load_prompt",
+        lambda _version: Prompt(version="literary_pt_v1", text=v1.text),
+    )
+    llm.fail_next("v1 cache must not call the model")
+
+    response = client.get(f"/api/works/{work_id}/chapters/{chapter_id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["served_from_cache"] is True
+    assert body["prompt_version"] == "literary_pt_v1"
+    assert llm.calls == []
+
+
 def test_chapter_of_another_work_is_not_found(
     client: TestClient, db: sqlite3.Connection
 ) -> None:

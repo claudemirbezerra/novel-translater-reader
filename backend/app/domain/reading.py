@@ -1,8 +1,10 @@
 """Build the Portuguese reading of one chapter.
 
-Non-Portuguese text goes through ``literary_pt_v1`` only. Every model answer is
-validated before storage. A rejected answer never replaces a prior Reading; with
-no prior Reading the chapter surfaces an error instead of partial text.
+Non-Portuguese text goes through the active ``LITERARY`` prompt (``literary_pt_v2``).
+Every model answer is validated before storage. A rejected answer never replaces
+a prior Reading; with no prior Reading the chapter surfaces an error instead of
+partial text. Cached readings keyed by ``prompt_version`` + ``source_hash`` keep
+older versions (e.g. ``literary_pt_v1``) valid until the source or prompt changes.
 
 Writes to SQLite happen only after external provider calls finish, so a slow
 model request never holds a write lock.

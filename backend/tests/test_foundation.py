@@ -206,7 +206,8 @@ def test_discovery_does_not_touch_works(db: sqlite3.Connection) -> None:
 
 
 def test_prompt_version_is_the_file_name() -> None:
-    assert load_prompt(LITERARY).version == "literary_pt_v1"
+    assert load_prompt(LITERARY).version == "literary_pt_v2"
+    assert load_prompt("literary_pt_v1").version == "literary_pt_v1"
     assert load_prompt(TITLE_IDENTIFY).version == "title_identify_v1"
     assert load_prompt(TITLE_TRANSLATE).version == "title_translate_v1"
 
@@ -235,6 +236,18 @@ def test_literary_prompt_covers_glossary_and_forbids_literal_translation() -> No
     assert "## Glossário" in text
     assert "ao pé da letra" in text
     assert "original_shown" in text
+
+
+def test_literary_pt_v2_requires_first_occurrence_original_when_not_shown() -> None:
+    text = load_prompt("literary_pt_v2").text
+    assert "original_shown=false" in text
+    assert "deve" in text.lower() or "**deve**" in text
+    assert "primeira ocorrência" in text
+    assert "nunca mostre a forma original de novo" in text
+    # v1 stays shipped and softer ("pode"); v2 must not edit it in place.
+    v1 = load_prompt("literary_pt_v1").text
+    assert "você pode mostrar a forma original" in v1
+    assert v1 != text
 
 
 def test_literary_prompt_pins_content_and_paragraph_fidelity() -> None:
