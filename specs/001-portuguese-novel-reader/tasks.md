@@ -187,9 +187,9 @@ description: "Task list for the Portuguese novel reader"
 
 **Purpose**: Improvements that affect multiple user stories
 
-- [ ] T043 [P] Add a route-list check against `specs/001-portuguese-novel-reader/contracts/openapi.yaml` in `backend/tests/test_openapi_routes.py`
-- [ ] T044 Run the default suites named in `specs/001-portuguese-novel-reader/quickstart.md` from `backend/` and `frontend/`
-- [ ] T045 [P] Confirm `.env` stays untracked and `.env.example` contains no real keys
+- [X] T043 [P] Add a route-list check against `specs/001-portuguese-novel-reader/contracts/openapi.yaml` in `backend/tests/test_openapi_routes.py`
+- [X] T044 Run the default suites named in `specs/001-portuguese-novel-reader/quickstart.md` from `backend/` and `frontend/`
+- [X] T045 [P] Confirm `.env` stays untracked and `.env.example` contains no real keys
 
 ---
 
