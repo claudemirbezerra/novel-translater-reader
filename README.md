@@ -65,7 +65,8 @@ Cada serviço externo é uma porta com um adaptador real e um dublê em memória
 
 - Python 3.12 ou mais novo e [uv](https://docs.astral.sh/uv/)
 - Node.js e npm
-- Uma chave de API de um modelo com endpoint compatível com OpenAI (`/chat/completions`) e uma chave de uma API de busca no formato Serper. As duas só são necessárias para Descobrir e para traduzir; listar capítulos e ler texto já em português não usam o modelo.
+- Um modelo com endpoint compatível com OpenAI (`/chat/completions`) — API na nuvem **ou** Ollama local — e uma chave de uma API de busca no formato Serper. As duas só são necessárias para Descobrir e para traduzir; listar capítulos e ler texto já em português não usam o modelo.
+- (Opcional) Docker com GPU NVIDIA, se for usar Ollama local
 
 ### 1. Configurar o ambiente
 
@@ -80,14 +81,33 @@ Preencha o `.env` (ele não é versionado):
 | Variável | Para que serve |
 | --- | --- |
 | `LLM_BASE_URL` | URL base do endpoint compatível com OpenAI |
-| `LLM_API_KEY` | chave do modelo |
+| `LLM_API_KEY` | chave do modelo (no Ollama local use qualquer valor, ex. `ollama`) |
 | `LLM_MODEL` | nome do modelo |
 | `SEARCH_API_URL` | URL da API de busca |
 | `SEARCH_API_KEY` | chave da busca |
-| `FRONTEND_ORIGINS` | origens do frontend aceitas pelo CORS (padrão `http://localhost:5173`) |
+| `FRONTEND_ORIGINS` | origens do frontend aceitas pelo CORS (padrão `5173`/`5174` em `localhost` e `127.0.0.1`) |
 | `DATABASE_PATH` | opcional; padrão `backend/data/reader.sqlite3` |
 
 Sem as chaves o app sobe, mas as ações que dependem delas respondem com um erro claro.
+
+#### Ollama local (Docker)
+
+Com Docker + GPU NVIDIA:
+
+```powershell
+docker compose -f docker-compose.ollama.yml up -d
+docker exec -it ollama ollama pull qwen2.5:7b
+```
+
+No `.env`:
+
+```env
+LLM_BASE_URL=http://127.0.0.1:11434/v1
+LLM_API_KEY=ollama
+LLM_MODEL=qwen2.5:7b
+```
+
+Reinicie o backend depois de mudar o `.env`.
 
 ### 2. Subir o backend
 
@@ -109,7 +129,7 @@ npm install
 npm run dev
 ```
 
-Abra `http://localhost:5173`. Se o backend estiver em outro endereço, defina `VITE_API_BASE_URL` (padrão `http://127.0.0.1:8000`). Se o frontend rodar em outra porta (por exemplo 5174, quando a 5173 está ocupada), inclua essa origem em `FRONTEND_ORIGINS`.
+Abra a URL que o Vite imprimir (em geral `http://localhost:5173`, ou `5174` se a `5173` estiver ocupada). Se o backend estiver em outro endereço, defina `VITE_API_BASE_URL` (padrão `http://127.0.0.1:8000`). Se o frontend rodar em outra porta além de `5173`/`5174`, inclua essa origem em `FRONTEND_ORIGINS`.
 
 ### 4. Usar
 

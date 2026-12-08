@@ -375,6 +375,20 @@ def test_cors_allows_the_configured_origin(client: TestClient) -> None:
     assert response.headers["access-control-allow-origin"] == TEST_ORIGIN
 
 
+def test_cors_allows_loopback_alias_by_default() -> None:
+    """Vite prints both localhost and 127.0.0.1; browsers treat them as different origins."""
+    from app.main import create_app
+
+    app = create_app(Settings(_env_file=None))
+    with TestClient(app) as loopback_client:
+        for origin in ("http://localhost:5173", "http://127.0.0.1:5173"):
+            response = loopback_client.options(
+                "/api/preferences",
+                headers={"Origin": origin, "Access-Control-Request-Method": "PUT"},
+            )
+            assert response.headers["access-control-allow-origin"] == origin
+
+
 def test_cors_refuses_other_origins(client: TestClient) -> None:
     response = client.options(
         "/api/anything",
@@ -386,7 +400,10 @@ def test_cors_refuses_other_origins(client: TestClient) -> None:
 
 
 def test_settings_default_origin_and_no_wildcard() -> None:
-    assert Settings(_env_file=None).cors_origins == ["http://localhost:5173"]
+    assert Settings(_env_file=None).cors_origins == [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
     assert Settings(_env_file=None, frontend_origins="http://a.test/, http://b.test").cors_origins == [
         "http://a.test",
         "http://b.test",
