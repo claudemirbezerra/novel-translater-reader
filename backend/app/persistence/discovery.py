@@ -10,7 +10,6 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
 
-TARGET_LANGUAGES = ("ja", "ko")
 OUTCOMES = ("single", "ambiguous", "unrecognized", "no_published_title", "empty_title")
 MAX_SITES = 10
 
@@ -33,12 +32,12 @@ class Site:
 class DiscoveryRecord:
     id: str
     typed_title: str
-    target_language: str
+    target_language: str | None
     outcome: str
     prompt_version: str | None
     candidates: list[Candidate] = field(default_factory=list)
     selected_candidate_id: str | None = None
-    # True once the search for the selected candidate finished, even with no results.
+    # True once `{original title} novel` finished and sites were stored.
     searched: bool = False
     sites: list[Site] = field(default_factory=list)
 
@@ -51,11 +50,12 @@ def create(
     conn: sqlite3.Connection,
     *,
     typed_title: str,
-    target_language: str,
+    target_language: str | None,
     outcome: str,
     prompt_version: str | None,
     candidate_titles: Sequence[str] = (),
 ) -> DiscoveryRecord:
+    """Create a discovery. ``target_language`` and ``prompt_version`` may be null."""
     discovery_id = _new_id()
     conn.execute(
         "INSERT INTO discovery (id, typed_title, target_language, outcome, prompt_version)"
@@ -136,10 +136,11 @@ def replace_sites(
 ) -> bool:
     """Store up to ten (title, url, snippet) rows, ranked in the order given.
 
-    Call this only after a successful, confirmed search: it also marks the
-    search as finished. The write applies only while ``candidate_id`` is still
-    the chosen one. Otherwise another selection came in during the search, and
-    nothing is written: returns False.
+    Call this only after a successful ``{original title} novel`` search: it
+    also sets ``searched_at``. A failed site search must leave ``searched_at``
+    null so the button can retry. The write applies only while
+    ``candidate_id`` is still the chosen one. Otherwise another selection came
+    in during the search, and nothing is written: returns False.
 
     The first statement is the guarded UPDATE, so the check and the write are
     one SQLite write transaction and cannot interleave with another selection.

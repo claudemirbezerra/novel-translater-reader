@@ -12,12 +12,15 @@ INSERT OR IGNORE INTO reader_preference (id, theme) VALUES (1, 'light');
 
 -- Work: one row per source_url.
 -- source_title / title_pt are nullable; older rows keep working with UI fallbacks.
+-- chapters_incomplete: null = not yet evaluated; 0 = page did not declare a
+-- larger total; 1 = page declared more chapters than the stored list.
 CREATE TABLE IF NOT EXISTS work (
-    id           TEXT PRIMARY KEY,
-    source_url   TEXT NOT NULL UNIQUE,
-    created_at   TEXT NOT NULL,
-    source_title TEXT,
-    title_pt     TEXT
+    id                  TEXT PRIMARY KEY,
+    source_url          TEXT NOT NULL UNIQUE,
+    created_at          TEXT NOT NULL,
+    source_title        TEXT,
+    title_pt            TEXT,
+    chapters_incomplete INTEGER
 );
 
 -- Chapter: order_index starts at 0 and is unique inside the work.
@@ -101,17 +104,20 @@ CREATE TABLE IF NOT EXISTS reading_position (
 );
 
 -- Discovery: one title lookup. It never creates a work.
+-- target_language and prompt_version are null for original-name lookups
+-- (no language pick, no model prompt). init_db rebuilds this table family
+-- when an older NOT NULL ja/ko constraint is still present.
 CREATE TABLE IF NOT EXISTS discovery (
     id              TEXT PRIMARY KEY,
     typed_title     TEXT NOT NULL,
-    target_language TEXT NOT NULL CHECK (target_language IN ('ja', 'ko')),
+    target_language TEXT,
     outcome         TEXT NOT NULL CHECK (
         outcome IN ('single', 'ambiguous', 'unrecognized', 'no_published_title', 'empty_title')
     ),
     prompt_version  TEXT
 );
 
--- DiscoveryCandidate: original published title in target_language.
+-- DiscoveryCandidate: original published title recovered from organic results.
 -- (id, discovery_id) is unique so a selection can only point at a
 -- candidate of its own discovery.
 CREATE TABLE IF NOT EXISTS discovery_candidate (
@@ -121,12 +127,11 @@ CREATE TABLE IF NOT EXISTS discovery_candidate (
     UNIQUE (id, discovery_id)
 );
 
--- DiscoverySelection: at most one choice per discovery. searched_at is set
--- only when the search for this choice succeeded and its title was confirmed
--- in the organic results (the sites are stored in the same step). It is NULL
--- when the search failed, has not run, or the title was not confirmed (an
--- unconfirmed candidate is removed). Only a NULL search is repeated for the
--- same choice. init_db adds it to older databases.
+-- DiscoverySelection: at most one choice per discovery.
+-- searched_at means the `{original title} novel` search for that choice
+-- finished and its sites were stored. A failed site search leaves
+-- searched_at NULL so the button can retry. init_db adds the column to
+-- older databases.
 CREATE TABLE IF NOT EXISTS discovery_selection (
     discovery_id TEXT PRIMARY KEY REFERENCES discovery (id) ON DELETE CASCADE,
     candidate_id TEXT NOT NULL,
