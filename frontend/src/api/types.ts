@@ -68,6 +68,18 @@ export interface ChapterSummary {
   order_index: number
 }
 
+export interface ChapterRequest {
+  query: string
+  work_id?: string
+  source_url?: string
+}
+
+export interface ChapterRequestResult {
+  matches: ChapterSummary[]
+  work?: Work | null
+  message?: string | null
+}
+
 export interface WorkSummary {
   id: string
   source_url: string

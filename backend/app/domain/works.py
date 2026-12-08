@@ -222,3 +222,29 @@ def get_work(conn: sqlite3.Connection, providers: Providers, work_id: str) -> wo
     filled = ensure_titles(conn, providers, record)
     conn.commit()
     return filled
+
+
+def refresh_chapters_if_incomplete(
+    conn: sqlite3.Connection,
+    providers: Providers,
+    work: works.WorkRecord,
+) -> works.WorkRecord:
+    """Refetch ``source_url`` and merge when ``chapters_incomplete`` is null or 1."""
+    if not _should_refetch_chapters(work):
+        return work
+    try:
+        html = providers.fetch.fetch(work.source_url).html
+    except FetchError:
+        return work
+    return _apply_extraction(conn, providers, work, html, work.source_url)
+
+
+def merge_fetched_chapters(
+    conn: sqlite3.Connection,
+    providers: Providers,
+    work: works.WorkRecord,
+    html: str,
+    page_url: str,
+) -> works.WorkRecord:
+    """Merge chapters from an already-fetched page into an existing work."""
+    return _apply_extraction(conn, providers, work, html, page_url)

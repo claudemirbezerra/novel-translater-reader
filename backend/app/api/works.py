@@ -7,12 +7,14 @@ from pydantic import BaseModel
 
 from app.api.position import Position, to_position
 from app.deps import DbDep, ProvidersDep
+from app.domain import chapter_lookup as lookup
 from app.domain import works as flow
 from app.errors import ApiError
 from app.persistence import position as position_store
 from app.persistence import works as store
 
 router = APIRouter(prefix="/api/works", tags=["works"])
+chapter_requests_router = APIRouter(tags=["works"])
 
 
 class OpenWorkRequest(BaseModel):
@@ -105,3 +107,69 @@ def get_work(work_id: str, conn: DbDep, providers: ProvidersDep) -> Work:
     if record is None:
         raise ApiError(404, "not_found", "Obra não encontrada.")
     return _to_work(conn, record, already_existed=True)
+
+
+class ChapterRequest(BaseModel):
+    query: str
+    work_id: str | None = None
+    source_url: str | None = None
+
+
+class ChapterRequestResult(BaseModel):
+    matches: list[ChapterSummary]
+    work: Work | None = None
+    message: str | None = None
+
+
+@chapter_requests_router.post(
+    "/api/chapter-requests",
+    response_model=ChapterRequestResult,
+    response_model_exclude_none=True,
+)
+def request_chapter(
+    body: ChapterRequest, conn: DbDep, providers: ProvidersDep
+) -> ChapterRequestResult:
+    has_work = bool(body.work_id)
+    has_url = bool(body.source_url)
+    if has_work == has_url:
+        raise ApiError(
+            400,
+            "invalid_request",
+            "Informe exatamente um de work_id ou source_url.",
+        )
+    try:
+        if body.work_id is not None:
+            result = lookup.lookup_by_work(conn, providers, body.work_id, body.query)
+        else:
+            assert body.source_url is not None
+            result = lookup.lookup_by_source_url(
+                conn, providers, body.source_url, body.query
+            )
+    except lookup.BlankQuery as exc:
+        raise ApiError(400, "invalid_request", "Informe o capítulo que deseja abrir.") from exc
+    except lookup.WorkNotFound as exc:
+        raise ApiError(404, "not_found", "Obra não encontrada.") from exc
+    except flow.InvalidUrl as exc:
+        raise ApiError(
+            422, "invalid_url", "Esse endereço não é válido. Informe um endereço http ou https."
+        ) from exc
+    except flow.PageUnreachable as exc:
+        raise ApiError(
+            502, "unreachable", "Não foi possível abrir essa página agora. Tente de novo."
+        ) from exc
+
+    return ChapterRequestResult(
+        matches=[
+            ChapterSummary(
+                id=m.id,
+                title=m.title,
+                title_pt=m.title_pt,
+                order_index=m.order_index,
+            )
+            for m in result.matches
+        ],
+        work=(
+            _to_work(conn, result.work, already_existed=True) if result.work is not None else None
+        ),
+        message=result.message,
+    )
