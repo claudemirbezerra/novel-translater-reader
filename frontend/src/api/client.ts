@@ -4,6 +4,8 @@
 import type {
   ApiErrorBody,
   ChapterReading,
+  ChapterRequest,
+  ChapterRequestResult,
   Discovery,
   DiscoveryRequest,
   Position,
@@ -97,6 +99,9 @@ export const openWork = (sourceUrl: string) =>
   request<Work>('/api/works', { method: 'POST', body: { source_url: sourceUrl } })
 
 export const getWork = (workId: string) => request<Work>(`/api/works/${id(workId)}`)
+
+export const requestChapter = (body: ChapterRequest) =>
+  request<ChapterRequestResult>('/api/chapter-requests', { method: 'POST', body })
 
 export const readChapter = (workId: string, chapterId: string, signal?: AbortSignal) =>
   request<ChapterReading>(`/api/works/${id(workId)}/chapters/${id(chapterId)}`, { signal })

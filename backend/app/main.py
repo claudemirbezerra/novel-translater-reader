@@ -38,6 +38,7 @@ def create_app(
     install_error_handlers(app)
     app.include_router(discoveries.router)
     app.include_router(works.router)
+    app.include_router(works.chapter_requests_router)
     app.include_router(chapters.router)
     app.include_router(position.router)
     app.include_router(preferences.router)

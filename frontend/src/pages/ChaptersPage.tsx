@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ApiError, getWork, listWorks, openWork } from '../api/client'
-import type { Position, Work, WorkSummary } from '../api/types'
+import { ApiError, getWork, listWorks, openWork, requestChapter } from '../api/client'
+import type { ChapterSummary, Position, Work, WorkSummary } from '../api/types'
 import ReaderPage from './ReaderPage'
 
 const GENERIC_ERROR = 'Algo deu errado. Tente de novo.'
@@ -35,11 +35,16 @@ export default function ChaptersPage({ initialSourceUrl, onInitialUrlConsumed }:
   const [shelfError, setShelfError] = useState<string | null>(null)
   const [url, setUrl] = useState('')
   const [work, setWork] = useState<Work | null>(null)
+  const [pendingSourceUrl, setPendingSourceUrl] = useState<string | null>(null)
   const [openChapterId, setOpenChapterId] = useState<string | null>(null)
   const [startParagraph, setStartParagraph] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [chapterQuery, setChapterQuery] = useState('')
+  const [chapterMatches, setChapterMatches] = useState<ChapterSummary[] | null>(null)
+  const [chapterMessage, setChapterMessage] = useState<string | null>(null)
+  const [chapterBusy, setChapterBusy] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -60,32 +65,57 @@ export default function ChaptersPage({ initialSourceUrl, onInitialUrlConsumed }:
     }
   }, [])
 
+  function clearChapterRequest() {
+    setChapterQuery('')
+    setChapterMatches(null)
+    setChapterMessage(null)
+  }
+
+  function putOnShelf(opened: Work) {
+    setShelf((current) =>
+      (current ?? []).some((w) => w.id === opened.id)
+        ? (current ?? []).map((item) =>
+            item.id === opened.id
+              ? {
+                  ...item,
+                  source_url: opened.source_url,
+                  source_title: opened.source_title,
+                  title_pt: opened.title_pt,
+                }
+              : item,
+          )
+        : [
+            {
+              id: opened.id,
+              source_url: opened.source_url,
+              source_title: opened.source_title,
+              title_pt: opened.title_pt,
+            },
+            ...(current ?? []),
+          ],
+    )
+  }
+
   async function openAddress(address: string) {
     setNotice(null)
     setWork(null)
+    setPendingSourceUrl(null)
     setOpenChapterId(null)
+    clearChapterRequest()
     setBusy(true)
     setError(null)
     try {
       const opened = await openWork(address)
       setWork(opened)
       setUrl(opened.source_url)
-      setShelf((current) =>
-        (current ?? []).some((w) => w.id === opened.id)
-          ? current
-          : [
-              {
-                id: opened.id,
-                source_url: opened.source_url,
-                source_title: opened.source_title,
-                title_pt: opened.title_pt,
-              },
-              ...(current ?? []),
-            ],
-      )
+      putOnShelf(opened)
       if (opened.already_existed) setNotice('Esta obra já estava na prateleira.')
     } catch (e) {
       setError(messageOf(e))
+      if (e instanceof ApiError && e.code === 'no_chapters') {
+        setPendingSourceUrl(address)
+        setUrl(address)
+      }
     } finally {
       setBusy(false)
     }
@@ -113,7 +143,9 @@ export default function ChaptersPage({ initialSourceUrl, onInitialUrlConsumed }:
   async function onPick(workId: string) {
     setNotice(null)
     setWork(null)
+    setPendingSourceUrl(null)
     setOpenChapterId(null)
+    clearChapterRequest()
     setBusy(true)
     setError(null)
     try {
@@ -139,6 +171,34 @@ export default function ChaptersPage({ initialSourceUrl, onInitialUrlConsumed }:
     }
   }
 
+  async function onRequestChapter(event: FormEvent) {
+    event.preventDefault()
+    const query = chapterQuery.trim()
+    if (!query) return
+    setChapterBusy(true)
+    setChapterMatches(null)
+    setChapterMessage(null)
+    setError(null)
+    try {
+      const body = work
+        ? { query, work_id: work.id }
+        : { query, source_url: pendingSourceUrl ?? url.trim() }
+      const result = await requestChapter(body)
+      setChapterMatches(result.matches)
+      setChapterMessage(result.message ?? null)
+      if (result.work) {
+        setWork(result.work)
+        setPendingSourceUrl(null)
+        setUrl(result.work.source_url)
+        putOnShelf(result.work)
+      }
+    } catch (e) {
+      setError(messageOf(e))
+    } finally {
+      setChapterBusy(false)
+    }
+  }
+
   const chapters = work ? [...work.chapters].sort((a, b) => a.order_index - b.order_index) : []
 
   // Opening the chapter where the reader stopped goes back to that paragraph;
@@ -161,6 +221,8 @@ export default function ChaptersPage({ initialSourceUrl, onInitialUrlConsumed }:
 
   const resumeAt = work?.position
   const resumeChapter = resumeAt ? chapters.find((c) => c.id === resumeAt.chapter_id) : undefined
+  const showChapterField = work !== null || pendingSourceUrl !== null
+
   if (work && openChapterId) {
     return (
       <ReaderPage
@@ -226,6 +288,42 @@ export default function ChaptersPage({ initialSourceUrl, onInitialUrlConsumed }:
                   Parou no parágrafo {item.position.paragraph_index + 1}
                 </span>
               )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {showChapterField && (
+        <form className="chapter-request" onSubmit={(e) => void onRequestChapter(e)} noValidate>
+          <label>
+            Capítulo
+            <input
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              value={chapterQuery}
+              onChange={(e) => setChapterQuery(e.target.value)}
+              placeholder="Número ou título"
+            />
+          </label>
+          <button type="submit" disabled={chapterBusy || busy} aria-busy={chapterBusy}>
+            {chapterBusy ? 'Procurando…' : 'Pedir capítulo'}
+          </button>
+        </form>
+      )}
+
+      {chapterMessage && <p role="status">{chapterMessage}</p>}
+      {chapterMatches && chapterMatches.length > 0 && (
+        <ul className="chapter-matches" aria-label="Escolha o capítulo">
+          {chapterMatches.map((match) => (
+            <li key={match.id}>
+              <button
+                type="button"
+                disabled={busy || !work}
+                onClick={() => openChapter(match.id)}
+              >
+                {chapterDisplayTitle(match)}
+              </button>
             </li>
           ))}
         </ul>

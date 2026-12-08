@@ -224,6 +224,50 @@ paths:
                 $ref: "#/components/schemas/Position"
         "404":
           $ref: "#/components/responses/Error"
+  /api/chapter-requests:
+    post:
+      operationId: requestChapter
+      summary: |
+        Procura o capítulo pedido na página já aberta (ou no `source_url` após
+        `no_chapters`). Não inventa endereço.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChapterRequest"
+      responses:
+        "200":
+          description: |
+            Zero ou mais capítulos desta página. `message` quando a lista de
+            matches está vazia. `work` só quando o pedido por `source_url` achou
+            capítulo e gravou (ou reabriu) a obra.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChapterRequestResult"
+        "400":
+          description: |
+            `query` vazio ou body sem exatamente um de `work_id` / `source_url`.
+            Não procura.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          description: source_url inválido. Nenhuma obra é criada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: Página inacessível. Nenhuma obra é criada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 components:
   parameters:
     WorkId:
@@ -357,6 +401,39 @@ components:
       properties:
         source_url:
           type: string
+    ChapterRequest:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+        work_id:
+          type: string
+          description: Obra já na prateleira. Exatamente um de work_id ou source_url.
+        source_url:
+          type: string
+          description: |
+            Endereço após `no_chapters`, quando ainda não há obra. Exatamente um
+            de work_id ou source_url.
+    ChapterRequestResult:
+      type: object
+      required: [matches]
+      properties:
+        matches:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChapterSummary"
+        work:
+          allOf:
+            - $ref: "#/components/schemas/Work"
+          nullable: true
+          description: |
+            Presente só quando o pedido por `source_url` achou capítulo e gravou
+            (ou reabriu) a obra.
+        message:
+          type: string
+          nullable: true
+          description: Presente quando `matches` está vazio.
     ChapterSummary:
       type: object
       required: [id, title, order_index]

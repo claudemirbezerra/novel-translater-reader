@@ -1,8 +1,15 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, getWork, listWorks, openWork, readChapter } from '../src/api/client'
-import type { ChapterReading, Work, WorkSummary } from '../src/api/types'
+import {
+  ApiError,
+  getWork,
+  listWorks,
+  openWork,
+  readChapter,
+  requestChapter,
+} from '../src/api/client'
+import type { ChapterReading, ChapterRequestResult, Work, WorkSummary } from '../src/api/types'
 import ChaptersPage from '../src/pages/ChaptersPage'
 
 vi.mock('../src/api/client', async (importOriginal) => ({
@@ -11,6 +18,7 @@ vi.mock('../src/api/client', async (importOriginal) => ({
   openWork: vi.fn(),
   getWork: vi.fn(),
   readChapter: vi.fn(),
+  requestChapter: vi.fn(),
   savePosition: vi.fn().mockResolvedValue(undefined),
 }))
 
@@ -18,6 +26,7 @@ const list = vi.mocked(listWorks)
 const open = vi.mocked(openWork)
 const get = vi.mocked(getWork)
 const read = vi.mocked(readChapter)
+const request = vi.mocked(requestChapter)
 
 const URL_A = 'https://novels.test/series/rodya-the-hammer'
 const URL_B = 'https://novels.test/series/other'
@@ -73,6 +82,7 @@ beforeEach(() => {
   open.mockReset()
   get.mockReset()
   read.mockReset()
+  request.mockReset()
 })
 
 describe('discovery handoff', () => {
@@ -348,6 +358,143 @@ describe('translated titles (US1)', () => {
     await submit(user, URL_A)
 
     expect(await screen.findByRole('button', { name: /Continuar leitura: Capítulo 1/ })).toBeInTheDocument()
+  })
+})
+
+describe('chapter request field (US4)', () => {
+  async function openThenField(user: ReturnType<typeof userEvent.setup>) {
+    open.mockResolvedValue(work())
+    await submit(user, URL_A)
+    await screen.findByRole('list', { name: 'Capítulos da obra' })
+  }
+
+  function chapterField() {
+    return screen.getByRole('textbox', { name: 'Capítulo' })
+  }
+
+  it('shows the chapter field on an open work', async () => {
+    const user = await renderPage([])
+    await openThenField(user)
+
+    expect(chapterField()).toBeInTheDocument()
+  })
+
+  it('shows the chapter field after no_chapters for the address just submitted', async () => {
+    const user = await renderPage([])
+    open.mockRejectedValue(
+      new ApiError(422, 'no_chapters', 'Essa página não apresenta uma lista de capítulos.'),
+    )
+    await submit(user, URL_A)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/não apresenta/i)
+    expect(chapterField()).toBeInTheDocument()
+  })
+
+  it('does not call the API on empty submit', async () => {
+    const user = await renderPage([])
+    await openThenField(user)
+
+    await user.click(screen.getByRole('button', { name: /pedir capítulo/i }))
+
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('one match renders a button and does not open the reader by itself', async () => {
+    const user = await renderPage([])
+    await openThenField(user)
+    request.mockResolvedValue({
+      matches: [{ id: 'c1', title: '第12話', title_pt: 'Capítulo 12', order_index: 11 }],
+    } satisfies ChapterRequestResult)
+
+    await user.type(chapterField(), '12')
+    await user.click(screen.getByRole('button', { name: /pedir capítulo/i }))
+
+    expect(request).toHaveBeenCalledWith({ query: '12', work_id: 'w1' })
+    expect(
+      await screen.findByRole('button', { name: 'Capítulo 12' }),
+    ).toBeInTheDocument()
+    expect(read).not.toHaveBeenCalled()
+    expect(screen.queryByText('Ródjia entrou na forja.')).not.toBeInTheDocument()
+  })
+
+  it('several matches render a choice', async () => {
+    const user = await renderPage([])
+    await openThenField(user)
+    request.mockResolvedValue({
+      matches: [
+        { id: 'c12', title: '第12話', order_index: 0 },
+        { id: 'c11', title: '第11話', order_index: 11 },
+      ],
+    })
+
+    await user.type(chapterField(), '12')
+    await user.click(screen.getByRole('button', { name: /pedir capítulo/i }))
+
+    const choices = await screen.findByRole('list', { name: /escolha/i })
+    expect(within(choices).getAllByRole('button')).toHaveLength(2)
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('zero matches show message', async () => {
+    const user = await renderPage([])
+    await openThenField(user)
+    request.mockResolvedValue({
+      matches: [],
+      message: 'Esse capítulo não está nesta página.',
+    })
+
+    await user.type(chapterField(), '999')
+    await user.click(screen.getByRole('button', { name: /pedir capítulo/i }))
+
+    expect(await screen.findByText(/não está nesta página/i)).toBeInTheDocument()
+  })
+
+  it('open work sends work_id', async () => {
+    const user = await renderPage([])
+    await openThenField(user)
+    request.mockResolvedValue({ matches: [], message: 'Esse capítulo não está nesta página.' })
+
+    await user.type(chapterField(), '3')
+    await user.click(screen.getByRole('button', { name: /pedir capítulo/i }))
+
+    expect(request).toHaveBeenCalledWith({ query: '3', work_id: 'w1' })
+  })
+
+  it('the no-chapters case sends source_url', async () => {
+    const user = await renderPage([])
+    open.mockRejectedValue(
+      new ApiError(422, 'no_chapters', 'Essa página não apresenta uma lista de capítulos.'),
+    )
+    await submit(user, URL_A)
+    await screen.findByRole('textbox', { name: 'Capítulo' })
+    request.mockResolvedValue({
+      matches: [],
+      message: 'Esse capítulo não está nesta página.',
+    })
+
+    await user.type(chapterField(), '12')
+    await user.click(screen.getByRole('button', { name: /pedir capítulo/i }))
+
+    expect(request).toHaveBeenCalledWith({ query: '12', source_url: URL_A })
+  })
+
+  it('choosing a match opens the existing reader', async () => {
+    const user = await renderPage([])
+    await openThenField(user)
+    request.mockResolvedValue({
+      matches: [{ id: 'c1', title: '第12話', title_pt: 'Capítulo 12', order_index: 0 }],
+    })
+    read.mockResolvedValue(reading({ title: 'Capítulo 12' }))
+
+    await user.type(chapterField(), '12')
+    await user.click(screen.getByRole('button', { name: /pedir capítulo/i }))
+    const offered = await screen.findByRole('button', { name: 'Capítulo 12' })
+    // Prefer the match list button over the shelf chapter list entry with the same name.
+    await user.click(offered)
+
+    expect(read).toHaveBeenCalledWith('w1', 'c1', expect.any(AbortSignal))
+    expect(await screen.findByText('Ródjia entrou na forja.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /voltar à lista/i })).toBeInTheDocument()
   })
 })
 
