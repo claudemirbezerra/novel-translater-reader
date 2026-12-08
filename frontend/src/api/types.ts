@@ -83,6 +83,7 @@ export interface Work {
   title_pt?: string | null
   already_existed: boolean
   chapters: ChapterSummary[]
+  chapters_incomplete?: boolean
   position?: Position | null
 }
 

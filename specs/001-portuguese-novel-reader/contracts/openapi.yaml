@@ -424,6 +424,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ChapterSummary"
+        chapters_incomplete:
+          type: boolean
+          description: |
+            `true` when the page declared a larger total than the chapter list
+            contains. `false` when it did not. Always sent by the implementation.
         position:
           nullable: true
           allOf:

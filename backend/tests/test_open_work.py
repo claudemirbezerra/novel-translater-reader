@@ -320,3 +320,101 @@ def test_get_work_that_does_not_exist_is_404(client: TestClient) -> None:
 
     assert response.status_code == 404
     assert response.json()["code"] == "not_found"
+
+
+# ------------------------------------------- embedded chapters / incomplete
+
+
+def _kakuyomu_page(*, anchors: int, embedded: int, declared: int | None) -> str:
+    import json
+
+    links = "".join(
+        f'<a href="/works/100/episodes/{1000 + i}">第{i}話</a>' for i in range(1, anchors + 1)
+    )
+    episodes = [
+        {
+            "id": str(1000 + i),
+            "title": f"第{i}話",
+            "publishedAt": f"2020-01-{i:02d}T00:00:00Z",
+        }
+        for i in range(1, embedded + 1)
+    ]
+    payload: dict = {"work": {"episodes": episodes}}
+    if declared is not None:
+        payload["work"]["publicEpisodeCount"] = declared
+    script = f'<script type="application/json">{json.dumps(payload, ensure_ascii=False)}</script>'
+    return f"<html><body><h1>Work</h1>{links}{script}</body></html>"
+
+
+KAKUYOMU = "https://kakuyomu.test/works/100"
+
+
+def test_open_includes_embedded_episodes_and_incomplete_flag(
+    client: TestClient, fetch: FakePageFetch
+) -> None:
+    fetch.pages[KAKUYOMU] = _kakuyomu_page(anchors=7, embedded=8, declared=160)
+
+    body = post(client, KAKUYOMU).json()
+
+    assert body["chapters_incomplete"] is True
+    assert [c["title"] for c in body["chapters"]] == [f"第{i}話" for i in range(1, 9)]
+    assert fetch.fetched == [KAKUYOMU]
+
+
+def test_reopen_merges_new_urls_keeps_title_pt_and_does_not_delete(
+    client: TestClient, fetch: FakePageFetch, db: sqlite3.Connection
+) -> None:
+    fetch.pages[KAKUYOMU] = _kakuyomu_page(anchors=7, embedded=7, declared=160)
+    first = post(client, KAKUYOMU).json()
+    work_id = first["id"]
+    first_ids = {c["id"] for c in first["chapters"]}
+    # Simulate a translated title on the first chapter.
+    db.execute(
+        "UPDATE chapter SET title_pt = 'Capítulo um' WHERE id = ?",
+        (first["chapters"][0]["id"],),
+    )
+    db.execute("UPDATE work SET chapters_incomplete = 1 WHERE id = ?", (work_id,))
+    db.commit()
+    fetch.pages[KAKUYOMU] = _kakuyomu_page(anchors=7, embedded=9, declared=160)
+    fetch.fetched.clear()
+
+    second = post(client, KAKUYOMU).json()
+
+    assert second["id"] == work_id
+    assert second["already_existed"] is True
+    assert len(second["chapters"]) == 9
+    assert second["chapters"][0]["title_pt"] == "Capítulo um"
+    assert first_ids <= {c["id"] for c in second["chapters"]}
+    assert [c["order_index"] for c in second["chapters"]] == list(range(9))
+    assert fetch.fetched == [KAKUYOMU]
+
+
+def test_complete_list_does_not_refetch_on_reopen(
+    client: TestClient, fetch: FakePageFetch
+) -> None:
+    fetch.pages[KAKUYOMU] = _kakuyomu_page(anchors=7, embedded=7, declared=None)
+    post(client, KAKUYOMU)
+    fetch.fetched.clear()
+
+    again = post(client, KAKUYOMU).json()
+
+    assert again["already_existed"] is True
+    assert again["chapters_incomplete"] is False
+    assert fetch.fetched == []
+
+
+def test_null_incomplete_refetches_once(
+    client: TestClient, fetch: FakePageFetch, db: sqlite3.Connection
+) -> None:
+    fetch.pages[KAKUYOMU] = _kakuyomu_page(anchors=7, embedded=7, declared=None)
+    work_id = post(client, KAKUYOMU).json()["id"]
+    db.execute("UPDATE work SET chapters_incomplete = NULL WHERE id = ?", (work_id,))
+    db.commit()
+    fetch.pages[KAKUYOMU] = _kakuyomu_page(anchors=7, embedded=8, declared=None)
+    fetch.fetched.clear()
+
+    body = post(client, KAKUYOMU).json()
+
+    assert len(body["chapters"]) == 8
+    assert body["chapters_incomplete"] is False
+    assert fetch.fetched == [KAKUYOMU]

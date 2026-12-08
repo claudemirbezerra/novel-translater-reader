@@ -41,6 +41,7 @@ class Work(BaseModel):
     title_pt: str | None = None
     already_existed: bool
     chapters: list[ChapterSummary]
+    chapters_incomplete: bool = False
     position: Position | None = None
 
 
@@ -51,6 +52,7 @@ def _to_work(conn: sqlite3.Connection, record: store.WorkRecord, *, already_exis
         source_title=record.source_title,
         title_pt=record.title_pt,
         already_existed=already_existed,
+        chapters_incomplete=record.chapters_incomplete == 1,
         position=to_position(position_store.get(conn, record.id)),
         chapters=[
             ChapterSummary(

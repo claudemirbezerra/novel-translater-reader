@@ -87,6 +87,17 @@ describe('discovery handoff', () => {
   })
 })
 
+describe('incomplete chapter list', () => {
+  it('shows a notice when chapters_incomplete is true', async () => {
+    const user = await renderPage()
+    open.mockResolvedValue(work({ chapters_incomplete: true }))
+    await submit(user, URL_A)
+
+    expect(await screen.findByRole('status')).toHaveTextContent('pode estar incompleta')
+    expect(screen.getByRole('button', { name: 'Capítulo um' })).toBeInTheDocument()
+  })
+})
+
 describe('shelf', () => {
   it('lists the works already opened', async () => {
     await renderPage(shelf)
