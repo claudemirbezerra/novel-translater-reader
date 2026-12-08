@@ -1,0 +1,24 @@
+# Ollama local — API compatível com OpenAI em http://127.0.0.1:11434/v1
+#
+# Subir:  docker compose -f docker-compose.ollama.yml up -d
+# Parar:  docker compose -f docker-compose.ollama.yml down
+# Modelo: docker exec -it ollama ollama pull qwen2.5:7b
+#
+# No .env do projeto:
+#   LLM_BASE_URL=http://127.0.0.1:11434/v1
+#   LLM_API_KEY=ollama
+#   LLM_MODEL=qwen2.5:7b
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+    gpus: all
+
+volumes:
+  ollama:
