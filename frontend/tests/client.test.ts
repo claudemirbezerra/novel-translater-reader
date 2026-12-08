@@ -45,7 +45,7 @@ describe('api client', () => {
 
   it('sends contract bodies and encodes path ids', async () => {
     const spy = mockFetch(json({}))
-    await createDiscovery({ title: 'Rodya the hammer', target_language: 'ja' })
+    await createDiscovery({ title: 'Rodya the hammer' })
     await putPreferences({ theme: 'night' })
     await savePosition('a/b', { chapter_id: 'c1', paragraph_index: 3 })
     await getWork('w 1')

@@ -7,18 +7,15 @@ from pydantic import BaseModel
 
 from app.deps import DbDep, ProvidersDep
 from app.domain import discovery as flow
-from app.domain.title_identify import IdentificationError
 from app.errors import ApiError
 
 router = APIRouter(prefix="/api/discoveries", tags=["discoveries"])
 
-Language = Literal["ja", "ko"]
 Outcome = Literal["single", "ambiguous", "unrecognized", "no_published_title", "empty_title"]
 
 
 class DiscoveryRequest(BaseModel):
     title: str
-    target_language: Language
 
 
 class SelectionRequest(BaseModel):
@@ -43,11 +40,11 @@ class SearchErrorBody(BaseModel):
 
 class Discovery(BaseModel):
     id: str
-    target_language: Language
     outcome: Outcome
     candidates: list[DiscoveryCandidate]
     selected_candidate_id: str | None = None
     sites: list[Site]
+    target_language: str | None = None
     search_error: SearchErrorBody | None = None
     notice: str | None = None
 
@@ -56,7 +53,7 @@ def _to_response(result: flow.DiscoveryResult) -> Discovery:
     record = result.record
     return Discovery(
         id=record.id,
-        target_language=record.target_language,  # type: ignore[arg-type]
+        target_language=record.target_language,
         outcome=record.outcome,  # type: ignore[arg-type]
         candidates=[
             DiscoveryCandidate(id=c.id, original_title=c.original_title) for c in record.candidates
@@ -74,12 +71,7 @@ def _to_response(result: flow.DiscoveryResult) -> Discovery:
 
 @router.post("", response_model=Discovery, response_model_exclude_none=True)
 def create_discovery(body: DiscoveryRequest, conn: DbDep, providers: ProvidersDep) -> Discovery:
-    try:
-        result = flow.create_discovery(conn, providers, body.title, body.target_language)
-    except IdentificationError as exc:
-        raise ApiError(
-            502, "unreachable", "Não foi possível identificar o título agora. Tente de novo."
-        ) from exc
+    result = flow.create_discovery(conn, providers, body.title)
     return _to_response(result)
 
 
