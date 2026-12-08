@@ -140,8 +140,8 @@ description: "Task list for original-name discovery and chapter request"
 
 **Purpose**: Docs and full-suite validation across stories
 
-- [ ] T029 [P] Update the discover/chapter notes in `README.md` so they describe the title search `{título} original name`, the button **Procurar sites com novel**, opening a result in Capítulos, and the chapter field — and no longer tell the reader to pick Japanese or Korean on that screen
-- [ ] T030 Run the validation in `specs/004-original-name-chapter-request/quickstart.md` (`uv run pytest`, `npm test`, `npm run lint`) and fix regressions without a live model or a live search
+- [x] T029 [P] Update the discover/chapter notes in `README.md` so they describe the title search `{título} original name`, the button **Procurar sites com novel**, opening a result in Capítulos, and the chapter field — and no longer tell the reader to pick Japanese or Korean on that screen
+- [x] T030 Run the validation in `specs/004-original-name-chapter-request/quickstart.md` (`uv run pytest`, `npm test`, `npm run lint`) and fix regressions without a live model or a live search
 
 ---
 

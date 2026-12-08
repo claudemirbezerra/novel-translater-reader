@@ -30,9 +30,13 @@ EXPECTED_KEYS = {
     "SEARCH_API_KEY",
     "FRONTEND_ORIGINS",
 }
-# Only the development origin of the frontend may carry a value in the example.
+# Only the development origins of the frontend may carry a value in the example
+# (Vite's default 5173, plus 5174 when 5173 is already taken).
 ALLOWED_VALUES = {
-    "FRONTEND_ORIGINS": "http://localhost:5173,http://127.0.0.1:5173",
+    "FRONTEND_ORIGINS": (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:5174,http://127.0.0.1:5174"
+    ),
 }
 
 # Shapes of real credentials: an `sk-` key, a long bearer token, or a quoted key assignment.
