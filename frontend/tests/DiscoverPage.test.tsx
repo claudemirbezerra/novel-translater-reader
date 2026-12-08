@@ -16,29 +16,18 @@ const select = vi.mocked(selectDiscoveryCandidate)
 
 const base: Discovery = {
   id: 'd1',
-  target_language: 'ja',
   outcome: 'single',
   candidates: [],
   sites: [],
 }
 
-const RODYA = 'ロディア・ザ・ハンマー'
+const RODYA = '鉄槌のロージャ ～フラレた後のファンタジー～'
 
-function sites(n: number) {
-  return Array.from({ length: n }, (_, i) => ({
-    rank: i + 1,
-    title: `Site ${i + 1}`,
-    url: `https://site${i + 1}.test/novel`,
-    snippet: `Trecho ${i + 1}`,
-  }))
-}
-
-async function submit(title: string, language?: 'Japonês' | 'Coreano') {
+async function submit(title: string) {
   const user = userEvent.setup()
   render(<DiscoverPage />)
   const input = screen.getByLabelText('Título da novel')
   if (title) await user.type(input, title)
-  if (language) await user.selectOptions(screen.getByLabelText('Idioma original'), language)
   await user.click(screen.getByRole('button', { name: 'Descobrir' }))
   return user
 }
@@ -48,103 +37,80 @@ beforeEach(() => {
   select.mockReset()
 })
 
-describe('DiscoverPage outcomes', () => {
-  it('sends the typed title and the chosen language', async () => {
-    create.mockResolvedValue({ ...base, outcome: 'unrecognized' })
-
-    await submit('Rodya the hammer', 'Coreano')
-
-    expect(create).toHaveBeenCalledWith({ title: 'Rodya the hammer', target_language: 'ko' })
+describe('DiscoverPage original-name flow', () => {
+  it('has no Japanese or Korean language selector', () => {
+    render(<DiscoverPage />)
+    expect(screen.queryByLabelText('Idioma original')).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
   })
 
-  it('defaults to Japanese', async () => {
-    create.mockResolvedValue({ ...base, outcome: 'unrecognized' })
+  it('does not call createDiscovery while the reader is still typing', async () => {
+    const user = userEvent.setup()
+    render(<DiscoverPage />)
 
-    await submit('x')
+    await user.type(screen.getByLabelText('Título da novel'), 'Rodya')
 
-    expect(create).toHaveBeenCalledWith({ title: 'x', target_language: 'ja' })
+    expect(create).not.toHaveBeenCalled()
   })
 
-  it('warns about an empty title, with no title and no sites', async () => {
-    create.mockResolvedValue({ ...base, outcome: 'empty_title' })
+  it('submits once with { title } only', async () => {
+    create.mockResolvedValue({ ...base, outcome: 'unrecognized', search_error: { message: 'x' } })
 
-    await submit('')
+    await submit('Rodya the hammer')
 
-    expect(create).toHaveBeenCalledWith({ title: '', target_language: 'ja' })
-    expect(await screen.findByRole('status')).toHaveTextContent('Digite o título')
-    expect(screen.queryByRole('list')).not.toBeInTheDocument()
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledWith({ title: 'Rodya the hammer' })
   })
 
-  it('warns that the novel was not recognized, with no sites', async () => {
-    create.mockResolvedValue({ ...base, outcome: 'unrecognized' })
-
-    await submit('asdf')
-
-    expect(await screen.findByRole('status')).toHaveTextContent('não reconhecida')
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
-  })
-
-  it('warns when there is no published title in the chosen language', async () => {
-    create.mockResolvedValue({ ...base, outcome: 'no_published_title' })
-
-    await submit('Rodya the hammer', 'Coreano')
-
-    expect(await screen.findByRole('status')).toHaveTextContent('Não há título publicado')
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
-  })
-
-  it('shows the original title and the sites, in rank order, as plain links', async () => {
+  it('shows the original name and Procurar sites com novel with no site list', async () => {
     create.mockResolvedValue({
       ...base,
       candidates: [{ id: 'k1', original_title: RODYA }],
       selected_candidate_id: 'k1',
-      sites: sites(3),
+      sites: [],
     })
 
     await submit('Rodya the hammer')
 
     expect(await screen.findByText(RODYA)).toBeInTheDocument()
-    const links = screen.getAllByRole('link')
-    expect(links.map((a) => a.textContent)).toEqual(['Site 1', 'Site 2', 'Site 3'])
-    expect(links[0]).toHaveAttribute('href', 'https://site1.test/novel')
-    expect(links[0]).toHaveAttribute('target', '_blank')
-    expect(links[0]).toHaveAttribute('rel', expect.stringContaining('noopener'))
-    expect(screen.getByText('Trecho 1')).toBeInTheDocument()
-  })
-
-  it('never turns a non-web address into a link', async () => {
-    create.mockResolvedValue({
-      ...base,
-      candidates: [{ id: 'k1', original_title: RODYA }],
-      selected_candidate_id: 'k1',
-      sites: [
-        { rank: 1, title: 'Bad', url: 'javascript:alert(1)' },
-        { rank: 2, title: 'Good', url: 'https://good.test' },
-      ],
-    })
-
-    await submit('x')
-
-    await screen.findByText(RODYA)
-    expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['Good'])
-  })
-
-  it('keeps the title and shows the search error when the search failed', async () => {
-    create.mockResolvedValue({
-      ...base,
-      candidates: [{ id: 'k1', original_title: RODYA }],
-      selected_candidate_id: 'k1',
-      search_error: { message: 'A busca não respondeu.' },
-    })
-
-    await submit('x')
-
-    expect(await screen.findByText(RODYA)).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('A busca não respondeu.')
+    expect(screen.getByRole('button', { name: 'Procurar sites com novel' })).toBeInTheDocument()
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: /sites/i })).not.toBeInTheDocument()
   })
 
-  it('lists ambiguous candidates without sites, then searches the one chosen', async () => {
+  it('warns about an empty title with no sites button', async () => {
+    create.mockResolvedValue({ ...base, outcome: 'empty_title' })
+
+    await submit('')
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Digite o título')
+    expect(screen.queryByRole('button', { name: 'Procurar sites com novel' })).not.toBeInTheDocument()
+  })
+
+  it('shows no_published_title notice and no sites button', async () => {
+    create.mockResolvedValue({ ...base, outcome: 'no_published_title' })
+
+    await submit('asdf')
+
+    expect(await screen.findByRole('status')).toHaveTextContent('nome original')
+    expect(screen.queryByRole('button', { name: 'Procurar sites com novel' })).not.toBeInTheDocument()
+  })
+
+  it('shows search_error instead of unrecognized copy when there are no candidates', async () => {
+    create.mockResolvedValue({
+      ...base,
+      outcome: 'unrecognized',
+      search_error: { message: 'Não foi possível buscar os sites agora. Tente de novo em instantes.' },
+    })
+
+    await submit('x')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível buscar')
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByText(/não reconhecida/i)).not.toBeInTheDocument()
+  })
+
+  it('lists ambiguous candidates without sites; selection keeps the name and enables the button', async () => {
     const user = userEvent.setup()
     create.mockResolvedValue({
       ...base,
@@ -162,52 +128,46 @@ describe('DiscoverPage outcomes', () => {
         { id: 'k2', original_title: 'ハンマーの少年' },
       ],
       selected_candidate_id: 'k2',
-      sites: sites(2),
+      sites: [],
     })
     render(<DiscoverPage />)
     await user.type(screen.getByLabelText('Título da novel'), 'hammer')
     await user.click(screen.getByRole('button', { name: 'Descobrir' }))
 
-    const options = await screen.findAllByRole('button', { name: /ロディア|ハンマーの少年/ })
+    const options = await screen.findAllByRole('button', { name: /鉄槌|ハンマーの少年/ })
     expect(options).toHaveLength(2)
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
-    expect(select).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Procurar sites com novel' })).not.toBeInTheDocument()
 
     await user.click(within(screen.getByRole('list')).getByRole('button', { name: 'ハンマーの少年' }))
 
     expect(select).toHaveBeenCalledWith('d1', 'k2')
-    expect((await screen.findAllByRole('link')).map((a) => a.textContent)).toEqual([
-      'Site 1',
-      'Site 2',
-    ])
+    expect(await screen.findByRole('button', { name: 'Procurar sites com novel' })).toBeEnabled()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
   it('shows the API error message and no results when the request fails', async () => {
-    create.mockRejectedValue(new ApiError(502, 'unreachable', 'Não foi possível consultar o modelo.'))
+    create.mockRejectedValue(new ApiError(500, 'internal_error', 'Erro interno.'))
 
     await submit('x')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível consultar o modelo.')
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Erro interno.')
   })
 
-  it('replaces the previous result when a new search starts', async () => {
-    const user = await (async () => {
-      create.mockResolvedValueOnce({
-        ...base,
-        candidates: [{ id: 'k1', original_title: RODYA }],
-        selected_candidate_id: 'k1',
-        sites: sites(1),
-      })
-      return submit('first')
-    })()
+  it('clears the previous name before a new submit response', async () => {
+    create.mockResolvedValueOnce({
+      ...base,
+      candidates: [{ id: 'k1', original_title: RODYA }],
+      selected_candidate_id: 'k1',
+    })
+    const user = await submit('first')
     expect(await screen.findByText(RODYA)).toBeInTheDocument()
 
-    create.mockResolvedValueOnce({ ...base, outcome: 'unrecognized' })
+    create.mockResolvedValueOnce({ ...base, outcome: 'no_published_title' })
+    await user.clear(screen.getByLabelText('Título da novel'))
+    await user.type(screen.getByLabelText('Título da novel'), 'second')
     await user.click(screen.getByRole('button', { name: 'Descobrir' }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent('não reconhecida')
+    expect(await screen.findByRole('status')).toHaveTextContent('nome original')
     expect(screen.queryByText(RODYA)).not.toBeInTheDocument()
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 })

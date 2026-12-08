@@ -22,8 +22,6 @@ export interface Preferences {
   theme: Theme
 }
 
-export type TargetLanguage = 'ja' | 'ko'
-
 export type DiscoveryOutcome =
   | 'single'
   | 'ambiguous'
@@ -33,7 +31,6 @@ export type DiscoveryOutcome =
 
 export interface DiscoveryRequest {
   title: string
-  target_language: TargetLanguage
 }
 
 export interface DiscoveryCandidate {
@@ -50,11 +47,11 @@ export interface Site {
 
 export interface Discovery {
   id: string
-  target_language: TargetLanguage
   outcome: DiscoveryOutcome
   candidates: DiscoveryCandidate[]
   selected_candidate_id?: string | null
   sites: Site[]
+  target_language?: string | null
   search_error?: { message: string }
   notice?: string
 }
