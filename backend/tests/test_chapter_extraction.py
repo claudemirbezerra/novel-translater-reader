@@ -1,12 +1,15 @@
 """Chapter-link extraction from one HTML page. Pure function, no network."""
 
+import json
+
 from app.domain.chapters import ChapterLink, extract_chapter_links
 
 BASE = "https://novels.test/series/x"
+WORK = "https://kakuyomu.test/works/100"
 
 
 def titles(html: str, base: str = BASE) -> list[str]:
-    return [c.title for c in extract_chapter_links(html, base)]
+    return [c.title for c in extract_chapter_links(html, base).chapters]
 
 
 def test_returns_titles_and_absolute_urls_in_document_order() -> None:
@@ -17,7 +20,7 @@ def test_returns_titles_and_absolute_urls_in_document_order() -> None:
       <li><a href="https://novels.test/series/x/chapter-1">One</a></li>
     </ul>"""
 
-    assert extract_chapter_links(html, BASE + "/") == [
+    assert extract_chapter_links(html, BASE + "/").chapters == [
         ChapterLink(title="Three", url="https://novels.test/series/x/chapter-3"),
         ChapterLink(title="Two", url="https://novels.test/series/x/chapter-2"),
         ChapterLink(title="One", url="https://novels.test/series/x/chapter-1"),
@@ -178,14 +181,104 @@ def test_chapters_of_two_works_with_numeric_ids_are_never_mixed() -> None:
 
     # The submitted page is work 100, whichever list comes first and whichever is bigger.
     page = "https://novels.test/works/100"
-    assert [c.title for c in extract_chapter_links(theirs + mine, page)] == ["Mine 1", "Mine 2"]
-    assert [c.title for c in extract_chapter_links(mine + theirs, page)] == ["Mine 1", "Mine 2"]
+    assert [c.title for c in extract_chapter_links(theirs + mine, page).chapters] == [
+        "Mine 1",
+        "Mine 2",
+    ]
+    assert [c.title for c in extract_chapter_links(mine + theirs, page).chapters] == [
+        "Mine 1",
+        "Mine 2",
+    ]
 
 
 def test_a_cluster_never_spans_two_numeric_folders() -> None:
     a = _links("/works/100/chapter-", "A", (1, 2))
     b = _links("/works/200/chapter-", "B", (1, 2))
 
-    got = [c.title for c in extract_chapter_links(a + b, "https://novels.test/elsewhere")]
+    got = [c.title for c in extract_chapter_links(a + b, "https://novels.test/elsewhere").chapters]
 
     assert got in (["A 1", "A 2"], ["B 1", "B 2"])
+
+
+def _episode_anchors(n: int = 7) -> str:
+    return "".join(
+        f'<a href="/works/100/episodes/{1000 + i}">第{i}話</a>' for i in range(1, n + 1)
+    )
+
+
+def _embedded_json(*, count: int, declared: int | None) -> str:
+    episodes = [
+        {
+            "id": str(1000 + i),
+            "title": f"第{i}話",
+            "publishedAt": f"2020-01-{i:02d}T00:00:00Z",
+        }
+        for i in range(1, count + 1)
+    ]
+    payload: dict = {"work": {"episodes": episodes}}
+    if declared is not None:
+        payload["work"]["publicEpisodeCount"] = declared
+    return f'<script type="application/json">{json.dumps(payload, ensure_ascii=False)}</script>'
+
+
+def test_embedded_episodes_extend_anchor_list_in_published_at_then_id_order() -> None:
+    html = (
+        f"<html><body>{_episode_anchors(7)}"
+        f"{_embedded_json(count=10, declared=10)}</body></html>"
+    )
+
+    result = extract_chapter_links(html, WORK)
+
+    assert [c.title for c in result.chapters] == [f"第{i}話" for i in range(1, 11)]
+    assert result.chapters[7].url == f"{WORK}/episodes/1008"
+    assert result.chapters[8].url.endswith("/1009")
+    assert result.incomplete is False
+
+
+def test_embedded_episode_url_only_swaps_the_last_path_segment() -> None:
+    html = f"<html><body>{_episode_anchors(2)}{_embedded_json(count=3, declared=None)}</body></html>"
+
+    result = extract_chapter_links(html, WORK)
+
+    assert result.chapters[2].url == "https://kakuyomu.test/works/100/episodes/1003"
+
+
+def test_ids_that_do_not_fit_anchor_shape_are_ignored() -> None:
+    bad = {
+        "work": {
+            "episodes": [
+                {"id": "slug-not-digits", "title": "Nope", "publishedAt": "2020-02-01T00:00:00Z"},
+                {"id": "1003", "title": "第3話", "publishedAt": "2020-01-03T00:00:00Z"},
+            ]
+        }
+    }
+    html = (
+        f"<html><body>{_episode_anchors(2)}"
+        f'<script type="application/json">{json.dumps(bad)}</script></body></html>'
+    )
+
+    result = extract_chapter_links(html, WORK)
+
+    assert [c.title for c in result.chapters] == ["第1話", "第2話", "第3話"]
+    assert all("slug-not-digits" not in c.url for c in result.chapters)
+
+
+def test_declared_total_greater_than_list_sets_incomplete() -> None:
+    html = (
+        f"<html><body>{_episode_anchors(7)}"
+        f"{_embedded_json(count=8, declared=160)}</body></html>"
+    )
+
+    result = extract_chapter_links(html, WORK)
+
+    assert len(result.chapters) == 8
+    assert result.incomplete is True
+
+
+def test_no_declared_total_leaves_incomplete_false() -> None:
+    html = (
+        f"<html><body>{_episode_anchors(7)}"
+        f"{_embedded_json(count=8, declared=None)}</body></html>"
+    )
+
+    assert extract_chapter_links(html, WORK).incomplete is False

@@ -1,23 +1,19 @@
 """Chapter links of one page, in document order.
 
-The page is never turned into a chapter: only anchors count. Anchors are
-collected, cleaned (mailto, javascript, empty, fragment-only, site chrome),
-grouped by the *shape* of their address, and the group that looks like a
-sequence of chapters is the list. When no group qualifies the result is empty,
-which the caller reports as ``no_chapters``.
+Anchors are collected, cleaned, grouped by address shape, and the group that
+looks like a chapter sequence is the list. The same HTML may also embed episode
+objects (``application/json``, including ``__NEXT_DATA__``): extras reuse an
+elected anchor's URL form with the episode ``id`` as the last path segment.
 
-A group qualifies when it has at least two distinct addresses and either most
-of its links carry a chapter word (in the path or in the title, in several
-languages) or the numbers in its addresses run strictly up or strictly down.
-If the page has no such group outside the site chrome, a second pass also looks
-inside ``nav``, ``aside`` and ``form`` (a table of contents may live there), but then
-requires chapter words, since a menu is also a numbered list of links.
+When no group qualifies the result is empty, which the caller reports as
+``no_chapters``.
 """
 
+import json
 import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.parse import parse_qsl, urldefrag, urljoin, urlsplit
+from urllib.parse import parse_qsl, urldefrag, urljoin, urlsplit, urlunsplit
 
 MIN_CHAPTERS = 2
 _HINT_SHARE = 0.6
@@ -56,6 +52,19 @@ _QUERY_ONLY_KEYS = frozenset({"page", "p", "pg", "paged", "offset", "start", "so
 class ChapterLink:
     title: str
     url: str
+
+
+@dataclass(frozen=True)
+class ChapterExtraction:
+    chapters: list[ChapterLink]
+    incomplete: bool = False
+
+
+@dataclass(frozen=True)
+class _EmbeddedEpisode:
+    id: str
+    title: str
+    published_at: str | None = None
 
 
 @dataclass
@@ -257,14 +266,131 @@ def _pick(anchors: list[_Anchor], base_url: str, *, need_hint: bool) -> list[_An
     return best
 
 
-def extract_chapter_links(html: str, base_url: str) -> list[ChapterLink]:
-    """The chapter links of ``html`` in page order, or ``[]`` when there is no sequence."""
+_SCRIPT_JSON = re.compile(
+    r"<script\b[^>]*\btype\s*=\s*[\"']application/json[\"'][^>]*>(.*?)</script>",
+    re.IGNORECASE | re.DOTALL,
+)
+_NEXT_DATA = re.compile(
+    r"<script\b[^>]*\bid\s*=\s*[\"']__NEXT_DATA__[\"'][^>]*>(.*?)</script>",
+    re.IGNORECASE | re.DOTALL,
+)
+_APOLLO_STATE = re.compile(
+    r"__APOLLO_STATE__\s*=\s*(\{.*?})\s*;?\s*</script>",
+    re.DOTALL,
+)
+
+
+def _json_blobs(html: str) -> list[object]:
+    blobs: list[object] = []
+    for pattern in (_NEXT_DATA, _SCRIPT_JSON, _APOLLO_STATE):
+        for match in pattern.finditer(html):
+            raw = match.group(1).strip()
+            if not raw:
+                continue
+            try:
+                blobs.append(json.loads(raw))
+            except ValueError:
+                continue
+    return blobs
+
+
+def _walk_json(node: object, episodes: list[_EmbeddedEpisode], totals: list[int]) -> None:
+    if isinstance(node, dict):
+        total = node.get("publicEpisodeCount")
+        if isinstance(total, int) and total >= 0:
+            totals.append(total)
+        episode_id = node.get("id")
+        title = node.get("title")
+        if isinstance(episode_id, str) and isinstance(title, str) and episode_id and title.strip():
+            published = node.get("publishedAt")
+            episodes.append(
+                _EmbeddedEpisode(
+                    id=episode_id,
+                    title=title.strip(),
+                    published_at=published if isinstance(published, str) else None,
+                )
+            )
+        for value in node.values():
+            _walk_json(value, episodes, totals)
+    elif isinstance(node, list):
+        for item in node:
+            _walk_json(item, episodes, totals)
+
+
+def _last_segment(url: str) -> str:
+    segments = _segments(urlsplit(url).path)
+    return segments[-1] if segments else ""
+
+
+def _id_fits_anchor_shape(episode_id: str, template_url: str) -> bool:
+    last = _last_segment(template_url)
+    if not last:
+        return False
+    return _DIGITS.sub("#", episode_id) == _DIGITS.sub("#", last)
+
+
+def _swap_last_segment(url: str, episode_id: str) -> str:
+    parts = urlsplit(url)
+    segments = _segments(parts.path)
+    if not segments:
+        return url
+    segments[-1] = episode_id
+    path = "/" + "/".join(segments)
+    if parts.path.endswith("/") and not path.endswith("/"):
+        path += "/"
+    return urlunsplit((parts.scheme, parts.netloc, path, parts.query, ""))
+
+
+def _merge_embedded(
+    anchors: list[ChapterLink], html: str
+) -> tuple[list[ChapterLink], bool]:
+    """Append embedded episodes whose ids fit an elected anchor URL shape."""
+    if not anchors:
+        return [], False
+
+    template = anchors[0].url
+    episodes: list[_EmbeddedEpisode] = []
+    totals: list[int] = []
+    for blob in _json_blobs(html):
+        _walk_json(blob, episodes, totals)
+
+    by_id: dict[str, _EmbeddedEpisode] = {}
+    for episode in episodes:
+        if not _id_fits_anchor_shape(episode.id, template):
+            continue
+        prior = by_id.get(episode.id)
+        if prior is None or (
+            (episode.published_at or "") > (prior.published_at or "")
+        ):
+            by_id[episode.id] = episode
+
+    known_urls = {link.url for link in anchors}
+    extras: list[ChapterLink] = []
+    ordered = sorted(
+        by_id.values(),
+        key=lambda ep: (ep.published_at is None, ep.published_at or "", ep.id),
+    )
+    for episode in ordered:
+        url = _swap_last_segment(template, episode.id)
+        if url in known_urls:
+            continue
+        known_urls.add(url)
+        extras.append(ChapterLink(title=episode.title, url=url))
+
+    chapters = [*anchors, *extras]
+    declared = max(totals) if totals else None
+    incomplete = declared is not None and declared > len({c.url for c in chapters})
+    return chapters, incomplete
+
+
+def extract_chapter_links(html: str, base_url: str) -> ChapterExtraction:
+    """Chapter links of ``html`` in page order, plus an incomplete-list flag."""
     collector = _Collector(base_url)
     try:
         collector.feed(html)
         collector.close()
     except Exception:  # noqa: BLE001 - a page the parser rejects has no usable chapters
-        return []
+        return ChapterExtraction(chapters=[])
 
     candidates = [a for a in collector.anchors if not _same_page_variant(a.url, base_url)]
     # Filter before de-duplicating: a chapter also linked from the header is still a chapter.
@@ -272,4 +398,6 @@ def extract_chapter_links(html: str, base_url: str) -> list[ChapterLink]:
     chosen = _pick(outside_chrome, base_url, need_hint=False)
     if not chosen:
         chosen = _pick(_dedupe([a for a in candidates if not a.hard]), base_url, need_hint=True)
-    return [ChapterLink(title=a.title, url=a.url) for a in chosen]
+    anchors = [ChapterLink(title=a.title, url=a.url) for a in chosen]
+    chapters, incomplete = _merge_embedded(anchors, html)
+    return ChapterExtraction(chapters=chapters, incomplete=incomplete)

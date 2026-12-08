@@ -5,6 +5,7 @@ links appeared on the page (``order_index`` from 0, unique inside the work).
 
 ``source_title`` / ``title_pt`` on the work and ``title_pt`` on each chapter are
 nullable. ``chapter.title`` stays the source-link text.
+``chapters_incomplete`` is null until evaluated, then 0 or 1.
 
 Functions do not commit. ``create`` inserts the work and every chapter in the
 caller's transaction, so a failure leaves no work behind.
@@ -47,6 +48,7 @@ class WorkRecord:
     created_at: str
     source_title: str | None = None
     title_pt: str | None = None
+    chapters_incomplete: int | None = None
     chapters: list[ChapterRecord] = field(default_factory=list)
 
 
@@ -54,17 +56,31 @@ def _new_id() -> str:
     return uuid.uuid4().hex
 
 
-def create(conn: sqlite3.Connection, source_url: str, chapters: Sequence[NewChapter]) -> WorkRecord:
+def create(
+    conn: sqlite3.Connection,
+    source_url: str,
+    chapters: Sequence[NewChapter],
+    *,
+    chapters_incomplete: int | None = None,
+) -> WorkRecord:
     """Insert a work and its chapters. Raises ``sqlite3.IntegrityError`` if the URL exists."""
     work = WorkRecord(
         id=_new_id(),
         source_url=source_url,
         created_at=datetime.now(timezone.utc).isoformat(),
+        chapters_incomplete=chapters_incomplete,
     )
     conn.execute(
-        "INSERT INTO work (id, source_url, created_at, source_title, title_pt)"
-        " VALUES (?, ?, ?, ?, ?)",
-        (work.id, work.source_url, work.created_at, work.source_title, work.title_pt),
+        "INSERT INTO work (id, source_url, created_at, source_title, title_pt, chapters_incomplete)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            work.id,
+            work.source_url,
+            work.created_at,
+            work.source_title,
+            work.title_pt,
+            work.chapters_incomplete,
+        ),
     )
     for order_index, new in enumerate(chapters):
         record = ChapterRecord(
@@ -104,9 +120,68 @@ def update_work_titles(
     )
 
 
+def set_chapters_incomplete(
+    conn: sqlite3.Connection, work_id: str, chapters_incomplete: int
+) -> None:
+    """Store 0 (complete) or 1 (page declared a larger total)."""
+    conn.execute(
+        "UPDATE work SET chapters_incomplete = ? WHERE id = ?",
+        (chapters_incomplete, work_id),
+    )
+
+
 def update_chapter_title_pt(conn: sqlite3.Connection, chapter_id: str, title_pt: str | None) -> None:
     """Persist a chapter's Portuguese title (null clears it)."""
     conn.execute("UPDATE chapter SET title_pt = ? WHERE id = ?", (title_pt, chapter_id))
+
+
+def merge_chapters(
+    conn: sqlite3.Connection, work_id: str, chapters: Sequence[NewChapter]
+) -> list[ChapterRecord]:
+    """Insert missing chapter URLs and rewrite ``order_index`` to page order.
+
+    Existing rows are kept (including ``title_pt``). Chapters not present in
+    ``chapters`` are not deleted; they move after the page order.
+    """
+    # Temporary high indexes avoid UNIQUE collisions; schema forbids negatives.
+    temp_base = 1_000_000
+    existing = {c.source_url: c for c in _chapters(conn, work_id)}
+    current = list(existing.values())
+    for index, chapter in enumerate(current):
+        conn.execute(
+            "UPDATE chapter SET order_index = ? WHERE id = ?",
+            (temp_base + index, chapter.id),
+        )
+
+    order = 0
+    seen: set[str] = set()
+    for new in chapters:
+        seen.add(new.source_url)
+        known = existing.get(new.source_url)
+        if known is not None:
+            conn.execute(
+                "UPDATE chapter SET title = ?, order_index = ? WHERE id = ?",
+                (new.title, order, known.id),
+            )
+        else:
+            chapter_id = _new_id()
+            conn.execute(
+                "INSERT INTO chapter (id, work_id, source_url, title, title_pt, order_index)"
+                " VALUES (?, ?, ?, ?, NULL, ?)",
+                (chapter_id, work_id, new.source_url, new.title, order),
+            )
+        order += 1
+
+    for chapter in current:
+        if chapter.source_url in seen:
+            continue
+        conn.execute(
+            "UPDATE chapter SET order_index = ? WHERE id = ?",
+            (order, chapter.id),
+        )
+        order += 1
+
+    return _chapters(conn, work_id)
 
 
 def _chapters(conn: sqlite3.Connection, work_id: str) -> list[ChapterRecord]:
@@ -130,12 +205,14 @@ def _chapters(conn: sqlite3.Connection, work_id: str) -> list[ChapterRecord]:
 def _work(conn: sqlite3.Connection, row: sqlite3.Row | None) -> WorkRecord | None:
     if row is None:
         return None
+    incomplete = row["chapters_incomplete"] if "chapters_incomplete" in row.keys() else None
     return WorkRecord(
         id=row["id"],
         source_url=row["source_url"],
         created_at=row["created_at"],
         source_title=row["source_title"],
         title_pt=row["title_pt"],
+        chapters_incomplete=incomplete,
         chapters=_chapters(conn, row["id"]),
     )
 

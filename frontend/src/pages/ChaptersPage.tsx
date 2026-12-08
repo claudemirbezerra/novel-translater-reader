@@ -234,6 +234,11 @@ export default function ChaptersPage({ initialSourceUrl, onInitialUrlConsumed }:
       {work && (
         <div className="result">
           <h3>{workDisplayName(work)}</h3>
+          {work.chapters_incomplete && (
+            <p role="status" className="chapters-incomplete">
+              A lista de capítulos pode estar incompleta.
+            </p>
+          )}
           {resumeAt && resumeChapter && (
             <button
               type="button"

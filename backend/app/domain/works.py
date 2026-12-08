@@ -6,6 +6,9 @@ Nothing is written before then, so a failure leaves no phantom work on the shelf
 After chapters are stored, source/work titles are filled best-effort: extract
 ``source_title`` from the HTML and translate titles via ``title_translate_v1``.
 Translation failure leaves ``title_pt`` null and never fails the open.
+
+Reopening a work whose ``chapters_incomplete`` is null or 1 refetches the same
+``source_url`` once and merges newly found chapter URLs without deleting rows.
 """
 
 import sqlite3
@@ -134,18 +137,50 @@ def ensure_titles(
     return _apply_titles(conn, providers, work, html=html)
 
 
+def _should_refetch_chapters(work: works.WorkRecord) -> bool:
+    return work.chapters_incomplete is None or work.chapters_incomplete == 1
+
+
+def _apply_extraction(
+    conn: sqlite3.Connection,
+    providers: Providers,
+    work: works.WorkRecord,
+    html: str,
+    page_url: str,
+) -> works.WorkRecord:
+    extraction = extract_chapter_links(html, page_url)
+    if not extraction.chapters:
+        works.set_chapters_incomplete(conn, work.id, 0 if not extraction.incomplete else 1)
+        refreshed = works.get(conn, work.id)
+        return refreshed if refreshed is not None else work
+
+    works.merge_chapters(
+        conn,
+        work.id,
+        [works.NewChapter(title=link.title, source_url=link.url) for link in extraction.chapters],
+    )
+    works.set_chapters_incomplete(conn, work.id, 1 if extraction.incomplete else 0)
+    current = works.get(conn, work.id)
+    if current is None:
+        return work
+    return ensure_titles(conn, providers, current, html=html)
+
+
 def open_work(conn: sqlite3.Connection, providers: Providers, raw_url: str) -> OpenedWork:
     source_url = normalize_url(raw_url)
 
     existing = works.find_by_url(conn, source_url)
     if existing is not None:
         html: str | None = None
-        if existing.source_title is None:
+        if _should_refetch_chapters(existing) or existing.source_title is None:
             try:
                 html = providers.fetch.fetch(source_url).html
             except FetchError:
                 html = None
-        filled = ensure_titles(conn, providers, existing, html=html)
+        if html is not None and _should_refetch_chapters(existing):
+            filled = _apply_extraction(conn, providers, existing, html, source_url)
+        else:
+            filled = ensure_titles(conn, providers, existing, html=html)
         conn.commit()
         return OpenedWork(work=filled, already_existed=True)
 
@@ -154,15 +189,16 @@ def open_work(conn: sqlite3.Connection, providers: Providers, raw_url: str) -> O
     except FetchError as exc:
         raise PageUnreachable(source_url) from exc
 
-    links = extract_chapter_links(page.html, page.url)
-    if not links:
+    extraction = extract_chapter_links(page.html, page.url)
+    if not extraction.chapters:
         raise NoChapters(source_url)
 
     try:
         created = works.create(
             conn,
             source_url,
-            [works.NewChapter(title=link.title, source_url=link.url) for link in links],
+            [works.NewChapter(title=link.title, source_url=link.url) for link in extraction.chapters],
+            chapters_incomplete=1 if extraction.incomplete else 0,
         )
         filled = ensure_titles(conn, providers, created, html=page.html)
         conn.commit()
@@ -172,7 +208,7 @@ def open_work(conn: sqlite3.Connection, providers: Providers, raw_url: str) -> O
         existing = works.find_by_url(conn, source_url)
         if existing is None:
             raise
-        filled = ensure_titles(conn, providers, existing, html=page.html)
+        filled = _apply_extraction(conn, providers, existing, page.html, page.url)
         conn.commit()
         return OpenedWork(work=filled, already_existed=True)
     return OpenedWork(work=filled, already_existed=False)
