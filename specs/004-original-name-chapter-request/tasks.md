@@ -28,8 +28,8 @@ description: "Task list for original-name discovery and chapter request"
 
 **Purpose**: Orientar a implementação nesta feature sobre o app já existente (sem novo scaffold)
 
-- [ ] T001 Confirm `.specify/feature.json` `feature_directory` is `specs/004-original-name-chapter-request` and that `plan.md`, `spec.md`, `research.md`, `data-model.md`, `quickstart.md`, and `contracts/` are present under that directory
-- [ ] T002 [P] Read `specs/004-original-name-chapter-request/contracts/openapi-delta.md` and `specs/004-original-name-chapter-request/contracts/client-screens.md` and apply later edits only to the canonical `specs/001-portuguese-novel-reader/contracts/openapi.yaml` plus the files named in each task
+- [x] T001 Confirm `.specify/feature.json` `feature_directory` is `specs/004-original-name-chapter-request` and that `plan.md`, `spec.md`, `research.md`, `data-model.md`, `quickstart.md`, and `contracts/` are present under that directory
+- [x] T002 [P] Read `specs/004-original-name-chapter-request/contracts/openapi-delta.md` and `specs/004-original-name-chapter-request/contracts/client-screens.md` and apply later edits only to the canonical `specs/001-portuguese-novel-reader/contracts/openapi.yaml` plus the files named in each task
 
 ---
 
@@ -39,9 +39,9 @@ description: "Task list for original-name discovery and chapter request"
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T003 [P] Update existing discovery schemas in `specs/001-portuguese-novel-reader/contracts/openapi.yaml` per `specs/004-original-name-chapter-request/contracts/openapi-delta.md` without adding paths: `DiscoveryRequest` requires only `title`; `Discovery.target_language` is no longer required; `POST /api/discoveries` does not call a model and does not return sites; `POST /api/discoveries/{discovery_id}/selection` records the choice and does not search sites. Leave `POST /api/discoveries/{discovery_id}/sites` and `POST /api/chapter-requests` for US2 and US4
-- [ ] T004 In `backend/app/persistence/schema.sql` and `_add_missing_columns` in `backend/app/persistence/db.py`, rebuild only `discovery`, `discovery_candidate`, `discovery_selection`, and `discovery_site` when `sqlite_master` still has `target_language TEXT NOT NULL CHECK (target_language IN ('ja', 'ko'))`, so `target_language` may be null. Do not rebuild `work` or `chapter`. Add nullable `work.chapters_incomplete INTEGER` (null = not yet evaluated; existing inserts that omit the column keep working)
-- [ ] T005 Allow a null `target_language` and a null `prompt_version` on create/get in `backend/app/persistence/discovery.py`. `searched_at` means the `{original title} novel` search for that choice finished and its sites were stored; a failed site search leaves `searched_at` null so the button can retry
+- [x] T003 [P] Update existing discovery schemas in `specs/001-portuguese-novel-reader/contracts/openapi.yaml` per `specs/004-original-name-chapter-request/contracts/openapi-delta.md` without adding paths: `DiscoveryRequest` requires only `title`; `Discovery.target_language` is no longer required; `POST /api/discoveries` does not call a model and does not return sites; `POST /api/discoveries/{discovery_id}/selection` records the choice and does not search sites. Leave `POST /api/discoveries/{discovery_id}/sites` and `POST /api/chapter-requests` for US2 and US4
+- [x] T004 In `backend/app/persistence/schema.sql` and `_add_missing_columns` in `backend/app/persistence/db.py`, rebuild only `discovery`, `discovery_candidate`, `discovery_selection`, and `discovery_site` when `sqlite_master` still has `target_language TEXT NOT NULL CHECK (target_language IN ('ja', 'ko'))`, so `target_language` may be null. Do not rebuild `work` or `chapter`. Add nullable `work.chapters_incomplete INTEGER` (null = not yet evaluated; existing inserts that omit the column keep working)
+- [x] T005 Allow a null `target_language` and a null `prompt_version` on create/get in `backend/app/persistence/discovery.py`. `searched_at` means the `{original title} novel` search for that choice finished and its sites were stored; a failed site search leaves `searched_at` null so the button can retry
 
 **Checkpoint**: Foundation ready — user story implementation can now begin
 

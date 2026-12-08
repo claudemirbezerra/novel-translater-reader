@@ -131,13 +131,24 @@ def test_foreign_keys_are_enforced(db: sqlite3.Connection) -> None:
         _chapter(db, "orphan", 0, work_id="missing")
 
 
-def test_discovery_language_and_outcome_are_closed_sets(db: sqlite3.Connection) -> None:
-    db.execute("INSERT INTO discovery VALUES ('d1', 'title', 'ja', 'single', 'title_identify_v1')")
+def test_discovery_outcome_is_a_closed_set_and_language_may_be_null(
+    db: sqlite3.Connection,
+) -> None:
+    db.execute("INSERT INTO discovery VALUES ('d1', 'title', NULL, 'single', NULL)")
+    db.execute("INSERT INTO discovery VALUES ('d2', 'title', 'ja', 'single', 'title_identify_v1')")
     with pytest.raises(sqlite3.IntegrityError):
-        db.execute("INSERT INTO discovery VALUES ('d2', 'title', 'en', 'single', NULL)")
-    with pytest.raises(sqlite3.IntegrityError):
-        db.execute("INSERT INTO discovery VALUES ('d3', 'title', 'ko', 'maybe', NULL)")
-    db.execute("INSERT INTO discovery VALUES ('d4', '', 'ko', 'empty_title', NULL)")
+        db.execute("INSERT INTO discovery VALUES ('d3', 'title', NULL, 'maybe', NULL)")
+    db.execute("INSERT INTO discovery VALUES ('d4', '', NULL, 'empty_title', NULL)")
+
+
+def test_work_chapters_incomplete_is_nullable(db: sqlite3.Connection) -> None:
+    db.execute(
+        "INSERT INTO work (id, source_url, created_at) VALUES ('w1', 'https://x.test/a', 'now')"
+    )
+    assert db.execute("SELECT chapters_incomplete FROM work WHERE id = 'w1'").fetchone()[0] is None
+    db.execute("UPDATE work SET chapters_incomplete = 0 WHERE id = 'w1'")
+    db.execute("UPDATE work SET chapters_incomplete = 1 WHERE id = 'w1'")
+    assert db.execute("SELECT chapters_incomplete FROM work WHERE id = 'w1'").fetchone()[0] == 1
 
 
 def test_selection_must_point_at_a_candidate_of_the_same_discovery(db: sqlite3.Connection) -> None:
@@ -179,12 +190,14 @@ def test_init_db_adds_title_columns_to_a_database_created_before_them(db_path: P
     conn = connect(db_path)
     conn.execute("ALTER TABLE work DROP COLUMN source_title")
     conn.execute("ALTER TABLE work DROP COLUMN title_pt")
+    conn.execute("ALTER TABLE work DROP COLUMN chapters_incomplete")
     conn.execute("ALTER TABLE chapter DROP COLUMN title_pt")
     conn.commit()
     work_columns = {r["name"] for r in conn.execute("PRAGMA table_info(work)")}
     chapter_columns = {r["name"] for r in conn.execute("PRAGMA table_info(chapter)")}
     assert "source_title" not in work_columns
     assert "title_pt" not in work_columns
+    assert "chapters_incomplete" not in work_columns
     assert "title_pt" not in chapter_columns
 
     init_db(db_path)
@@ -194,12 +207,96 @@ def test_init_db_adds_title_columns_to_a_database_created_before_them(db_path: P
     chapter_columns = [r["name"] for r in conn.execute("PRAGMA table_info(chapter)")]
     assert work_columns.count("source_title") == 1
     assert work_columns.count("title_pt") == 1
+    assert work_columns.count("chapters_incomplete") == 1
     assert chapter_columns.count("title_pt") == 1
+
+
+def test_init_db_rebuilds_discovery_when_target_language_was_required(
+    db_path: Path,
+) -> None:
+    """Older DBs used NOT NULL ja/ko; visits are disposable, so rebuild the family."""
+    conn = connect(db_path)
+    conn.executescript(
+        """
+        DROP TABLE IF EXISTS discovery_site;
+        DROP TABLE IF EXISTS discovery_selection;
+        DROP TABLE IF EXISTS discovery_candidate;
+        DROP TABLE IF EXISTS discovery;
+        CREATE TABLE discovery (
+            id              TEXT PRIMARY KEY,
+            typed_title     TEXT NOT NULL,
+            target_language TEXT NOT NULL CHECK (target_language IN ('ja', 'ko')),
+            outcome         TEXT NOT NULL CHECK (
+                outcome IN ('single', 'ambiguous', 'unrecognized',
+                            'no_published_title', 'empty_title')
+            ),
+            prompt_version  TEXT
+        );
+        CREATE TABLE discovery_candidate (
+            id             TEXT PRIMARY KEY,
+            discovery_id   TEXT NOT NULL REFERENCES discovery (id) ON DELETE CASCADE,
+            original_title TEXT NOT NULL,
+            UNIQUE (id, discovery_id)
+        );
+        CREATE TABLE discovery_selection (
+            discovery_id TEXT PRIMARY KEY REFERENCES discovery (id) ON DELETE CASCADE,
+            candidate_id TEXT NOT NULL,
+            searched_at  TEXT,
+            FOREIGN KEY (candidate_id, discovery_id)
+                REFERENCES discovery_candidate (id, discovery_id) ON DELETE CASCADE
+        );
+        CREATE TABLE discovery_site (
+            discovery_id TEXT NOT NULL REFERENCES discovery (id) ON DELETE CASCADE,
+            rank         INTEGER NOT NULL CHECK (rank BETWEEN 1 AND 10),
+            title        TEXT NOT NULL,
+            url          TEXT NOT NULL,
+            snippet      TEXT,
+            PRIMARY KEY (discovery_id, rank)
+        );
+        INSERT INTO discovery VALUES ('old', 't', 'ja', 'single', 'title_identify_v1');
+        """
+    )
+    conn.commit()
+    sql_before = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'discovery'"
+    ).fetchone()["sql"]
+    assert "target_language TEXT NOT NULL CHECK (target_language IN ('ja', 'ko'))" in sql_before
+
+    init_db(db_path)
+    init_db(db_path)
+
+    sql_after = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'discovery'"
+    ).fetchone()["sql"]
+    assert "target_language TEXT NOT NULL CHECK" not in sql_after
+    assert conn.execute("SELECT COUNT(*) FROM discovery").fetchone()[0] == 0
+    conn.execute("INSERT INTO discovery VALUES ('d1', 'title', NULL, 'single', NULL)")
+    conn.commit()
 
 
 def test_discovery_does_not_touch_works(db: sqlite3.Connection) -> None:
     db.execute("INSERT INTO discovery VALUES ('d1', 't', 'ja', 'single', NULL)")
     assert db.execute("SELECT COUNT(*) FROM work").fetchone()[0] == 0
+
+
+def test_discovery_store_allows_null_language_and_prompt_version(db: sqlite3.Connection) -> None:
+    from app.persistence import discovery as store
+
+    created = store.create(
+        db,
+        typed_title="Rodya the hammer",
+        target_language=None,
+        outcome="single",
+        prompt_version=None,
+        candidate_titles=["鉄槌のロージャ"],
+    )
+    db.commit()
+    loaded = store.get(db, created.id)
+    assert loaded is not None
+    assert loaded.target_language is None
+    assert loaded.prompt_version is None
+    assert loaded.searched is False
+    assert [c.original_title for c in loaded.candidates] == ["鉄槌のロージャ"]
 
 
 # --------------------------------------------------------------- prompts

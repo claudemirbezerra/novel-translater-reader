@@ -5,6 +5,12 @@ from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
+# Exact fragment from pre-004 discovery DDL. When present, the four discovery
+# tables are dropped and recreated so target_language may be null.
+_OLD_DISCOVERY_LANGUAGE = (
+    "target_language TEXT NOT NULL CHECK (target_language IN ('ja', 'ko'))"
+)
+
 
 def connect(path: str | Path) -> sqlite3.Connection:
     """Open a connection with rows as mappings and foreign keys enforced."""
@@ -14,8 +20,34 @@ def connect(path: str | Path) -> sqlite3.Connection:
     return conn
 
 
+def _discovery_needs_language_rebuild(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'discovery'"
+    ).fetchone()
+    if row is None or row["sql"] is None:
+        return False
+    return _OLD_DISCOVERY_LANGUAGE in row["sql"]
+
+
+def _rebuild_discovery_tables(conn: sqlite3.Connection) -> None:
+    """Drop and recreate only the discovery family. Does not touch work/chapter."""
+    conn.executescript(
+        """
+        DROP TABLE IF EXISTS discovery_site;
+        DROP TABLE IF EXISTS discovery_selection;
+        DROP TABLE IF EXISTS discovery_candidate;
+        DROP TABLE IF EXISTS discovery;
+        """
+    )
+    # CREATE IF NOT EXISTS now builds the nullable-language definition.
+    conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
 def _add_missing_columns(conn: sqlite3.Connection) -> None:
     """CREATE TABLE IF NOT EXISTS never alters a table, so add new columns here."""
+    if _discovery_needs_language_rebuild(conn):
+        _rebuild_discovery_tables(conn)
+
     selection_columns = {
         row["name"] for row in conn.execute("PRAGMA table_info(discovery_selection)")
     }
@@ -27,6 +59,8 @@ def _add_missing_columns(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE work ADD COLUMN source_title TEXT")
     if "title_pt" not in work_columns:
         conn.execute("ALTER TABLE work ADD COLUMN title_pt TEXT")
+    if "chapters_incomplete" not in work_columns:
+        conn.execute("ALTER TABLE work ADD COLUMN chapters_incomplete INTEGER")
 
     chapter_columns = {row["name"] for row in conn.execute("PRAGMA table_info(chapter)")}
     if "title_pt" not in chapter_columns:

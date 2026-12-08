@@ -39,7 +39,9 @@ paths:
   /api/discoveries:
     post:
       operationId: createDiscovery
-      summary: Identifica o título original e, se houver uma só novel, busca os sites.
+      summary: |
+        Recupera o nome original publicado a partir do título informado.
+        Não chama o modelo e não busca sites.
       requestBody:
         required: true
         content:
@@ -51,24 +53,19 @@ paths:
           description: |
             Resultado da visita. `empty_title`, `unrecognized` e
             `no_published_title` não trazem sites. `ambiguous` traz
-            candidatas e sites vazios. `single` traz o título e os sites,
-            ou `search_error` se a busca falhar.
+            candidatas e `sites` vazios. `single` traz o título original e
+            `sites` vazios. Falha do provedor de busca também é `200` com
+            `search_error` e candidatas vazias (nenhum título inventado).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Discovery"
-        "502":
-          description: |
-            O modelo falhou ou devolveu uma resposta inutilizável. O título
-            não é identificado, nenhuma consulta é gravada e não há busca.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
   /api/discoveries/{discovery_id}/selection:
     post:
       operationId: selectDiscoveryCandidate
-      summary: Escolhe uma novel e só então busca os sites dela.
+      summary: |
+        Registra a novel escolhida quando o resultado é `ambiguous`.
+        Não busca sites.
       parameters:
         - $ref: "#/components/parameters/DiscoveryId"
       requestBody:
@@ -79,7 +76,9 @@ paths:
               $ref: "#/components/schemas/SelectionRequest"
       responses:
         "200":
-          description: Consulta com a novel escolhida e os sites, ou `search_error`.
+          description: |
+            Consulta com a candidata escolhida e `sites` vazios, salvo sites
+            já gravados por um `POST /sites` anterior da mesma escolha.
           content:
             application/json:
               schema:
@@ -254,14 +253,11 @@ components:
           enum: [light, night]
     DiscoveryRequest:
       type: object
-      required: [title, target_language]
+      required: [title]
       properties:
         title:
           type: string
           description: Título em inglês ou português. Vazio é `empty_title`.
-        target_language:
-          type: string
-          enum: [ja, ko]
     SelectionRequest:
       type: object
       required: [candidate_id]
@@ -298,13 +294,16 @@ components:
           type: string
     Discovery:
       type: object
-      required: [id, target_language, outcome, candidates, sites]
+      required: [id, outcome, candidates, sites]
       properties:
         id:
           type: string
         target_language:
           type: string
-          enum: [ja, ko]
+          nullable: true
+          description: |
+            Omitido/null nas consultas novas. Valores históricos `ja`/`ko`
+            podem existir em dados antigos até a tabela ser recriada.
         outcome:
           type: string
           enum: [single, ambiguous, unrecognized, no_published_title, empty_title]
@@ -324,9 +323,9 @@ components:
           $ref: "#/components/schemas/SearchError"
         notice:
           type: string
+          nullable: true
           description: |
-            Aviso quando o título do modelo não foi confirmado pelos resultados
-            da busca, ou quando candidatas ambíguas foram removidas.
+            Opcional. Não é mais o aviso de título do modelo não confirmado.
     OpenWorkRequest:
       type: object
       required: [source_url]
