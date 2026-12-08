@@ -90,3 +90,20 @@ def select_discovery_candidate(
             409, "conflict", "Essa escolha não vale para esta consulta."
         ) from exc
     return _to_response(result)
+
+
+@router.post(
+    "/{discovery_id}/sites", response_model=Discovery, response_model_exclude_none=True
+)
+def search_discovery_sites(
+    discovery_id: str, conn: DbDep, providers: ProvidersDep
+) -> Discovery:
+    try:
+        result = flow.search_sites(conn, providers, discovery_id)
+    except flow.DiscoveryNotFound as exc:
+        raise ApiError(404, "not_found", "Consulta não encontrada.") from exc
+    except flow.SelectionConflict as exc:
+        raise ApiError(
+            409, "conflict", "Escolha uma novel antes de procurar os sites."
+        ) from exc
+    return _to_response(result)
