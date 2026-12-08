@@ -1,8 +1,8 @@
 """Model-output validator for a literary chapter reading.
 
-A rejected answer is never stored. These cases are the ones the task names:
-invalid JSON, wrong paragraph count, empty paragraph, length far off the
-source, and a glossary update that changes an existing Portuguese form.
+A rejected answer is never stored. Hard rejects: invalid JSON, wrong paragraph
+count, empty paragraph, length far off the source. Soft glossary slips
+(duplicate keys, reinvented Portuguese forms) are repaired in place.
 """
 
 import json
@@ -62,15 +62,68 @@ def test_invalid_json_is_rejected() -> None:
         )
 
 
-def test_paragraph_count_different_from_source_is_rejected() -> None:
+def test_json_wrapped_in_prose_or_fence_is_accepted() -> None:
+    payload = _ok_payload()
+    body = json.dumps(payload, ensure_ascii=False)
+
+    for raw in (
+        f"Aqui vai a tradução:\n{body}\nPronto.",
+        f"```json\n{body}\n```",
+        f"Segue:\n```\n{body}\n```\nfim",
+    ):
+        result = validate_model_reading(
+            raw,
+            source_paragraphs=SOURCE_PARAS,
+            existing_glossary={},
+        )
+        assert result.paragraphs == payload["paragraphs"]
+
+
+def test_too_few_paragraphs_is_rejected() -> None:
     payload = _ok_payload(paragraphs=["Só um parágrafo."])
 
-    with pytest.raises(ValidationError, match="paragraph"):
+    with pytest.raises(ValidationError, match="paragraph count"):
         validate_model_reading(
             json.dumps(payload, ensure_ascii=False),
             source_paragraphs=SOURCE_PARAS,
             existing_glossary={},
         )
+
+
+def test_over_split_paragraphs_are_joined_to_match_source() -> None:
+    payload = _ok_payload(
+        paragraphs=[
+            "Ródjia entrou na forja.",
+            "Olhou ao redor.",
+            "O martelo ecoou uma vez contra a bigorna.",
+        ]
+    )
+
+    result = validate_model_reading(
+        json.dumps(payload, ensure_ascii=False),
+        source_paragraphs=SOURCE_PARAS,
+        existing_glossary={},
+    )
+
+    assert result.paragraphs == [
+        "Ródjia entrou na forja.",
+        "Olhou ao redor. O martelo ecoou uma vez contra a bigorna.",
+    ]
+
+
+def test_single_source_paragraph_over_split_is_joined() -> None:
+    payload = {
+        "paragraphs": ["Ródjia entrou.", "Na forja silenciosa."],
+        "glossary": [],
+    }
+
+    result = validate_model_reading(
+        json.dumps(payload, ensure_ascii=False),
+        source_paragraphs=["Rodja walked into the forge."],
+        existing_glossary={},
+    )
+
+    assert result.paragraphs == ["Ródjia entrou. Na forja silenciosa."]
 
 
 def test_empty_paragraph_is_rejected() -> None:
@@ -106,22 +159,43 @@ def test_paragraph_far_shorter_than_source_is_rejected() -> None:
 
 def test_paragraph_far_longer_than_source_is_rejected() -> None:
     short_source = ["Hi.", "Bye."]
+    # Must exceed SHORT_SOURCE_MAX_ABS (160), not only the ratio band.
+    bulk = (
+        "This is a very long invented paragraph that has nothing to do with the "
+        "source greeting and keeps going far past any reasonable expansion, adding "
+        "still more filler so the absolute short-source ceiling also rejects it."
+    )
+    assert len(bulk) > 160
     payload = {
-        "paragraphs": [
-            "This is a very long invented paragraph that has nothing to do with Hi "
-            "and keeps going far past any reasonable expansion of a two-letter greeting.",
-            "And another very long invented paragraph that has nothing to do with Bye "
-            "and also keeps inventing bulk text that the source never contained at all.",
-        ],
+        "paragraphs": [bulk, bulk],
         "glossary": [],
     }
 
-    with pytest.raises(ValidationError, match="length|ratio|shorter|longer"):
+    with pytest.raises(
+        ValidationError, match=r"length.*source=\d+.*translated=\d+"
+    ):
         validate_model_reading(
             json.dumps(payload, ensure_ascii=False),
             source_paragraphs=short_source,
             existing_glossary={},
         )
+
+
+def test_short_source_may_expand_to_a_full_portuguese_sentence() -> None:
+    payload = {
+        "paragraphs": [
+            "Ele assentiu em silêncio, sem ousar contradizer o mestre da forja."
+        ],
+        "glossary": [],
+    }
+    assert len(payload["paragraphs"][0]) == 66
+
+    result = validate_model_reading(
+        json.dumps(payload, ensure_ascii=False),
+        source_paragraphs=["はい。"],
+        existing_glossary={},
+    )
+    assert len(result.paragraphs) == 1
 
 
 def test_literary_cjk_style_expansion_within_new_band_passes() -> None:
@@ -144,7 +218,67 @@ def test_literary_cjk_style_expansion_within_new_band_passes() -> None:
     assert len(result.paragraphs) == 1
 
 
-def test_glossary_update_that_changes_existing_portuguese_form_is_rejected() -> None:
+def test_malformed_glossary_rows_are_skipped() -> None:
+    payload = _ok_payload(
+        glossary=[
+            {"source_form": "Rodja"},  # missing portuguese_form
+            "not-an-object",
+            {
+                "source_form": "Hammer",
+                "portuguese_form": "Martelo",
+                "original_shown": True,
+            },
+        ]
+    )
+
+    result = validate_model_reading(
+        json.dumps(payload, ensure_ascii=False),
+        source_paragraphs=SOURCE_PARAS,
+        existing_glossary={},
+    )
+
+    assert len(result.glossary_updates) == 1
+    assert result.glossary_updates[0].source_form == "Hammer"
+
+
+def test_glossary_original_shown_missing_or_string_is_coerced() -> None:
+    payload = _ok_payload(
+        glossary=[
+            {
+                "source_form": "Rodja",
+                "portuguese_form": "Ródjia",
+                # original_shown omitted
+            }
+        ]
+    )
+    # json.dumps drops nothing if key absent — build explicitly
+    payload["glossary"] = [
+        {"source_form": "Rodja", "portuguese_form": "Ródjia"}
+    ]
+
+    result = validate_model_reading(
+        json.dumps(payload, ensure_ascii=False),
+        source_paragraphs=SOURCE_PARAS,
+        existing_glossary={},
+    )
+    assert result.glossary_updates[0].original_shown is False
+
+    payload["glossary"] = [
+        {
+            "source_form": "Hammer",
+            "portuguese_form": "Martelo",
+            "original_shown": "true",
+        }
+    ]
+    result = validate_model_reading(
+        json.dumps(payload, ensure_ascii=False),
+        source_paragraphs=SOURCE_PARAS,
+        existing_glossary={},
+    )
+    assert result.glossary_updates[0].original_shown is True
+
+
+def test_glossary_update_that_changes_existing_portuguese_form_keeps_stored() -> None:
     payload = _ok_payload(
         glossary=[
             {
@@ -155,15 +289,18 @@ def test_glossary_update_that_changes_existing_portuguese_form_is_rejected() -> 
         ]
     )
 
-    with pytest.raises(ValidationError, match="glossary|portuguese_form"):
-        validate_model_reading(
-            json.dumps(payload, ensure_ascii=False),
-            source_paragraphs=SOURCE_PARAS,
-            existing_glossary={"Rodja": "Ródjia"},
-        )
+    result = validate_model_reading(
+        json.dumps(payload, ensure_ascii=False),
+        source_paragraphs=SOURCE_PARAS,
+        existing_glossary={"Rodja": "Ródjia"},
+    )
+
+    assert len(result.glossary_updates) == 1
+    assert result.glossary_updates[0].portuguese_form == "Ródjia"
+    assert result.glossary_updates[0].original_shown is True
 
 
-def test_duplicate_source_form_in_the_same_answer_is_rejected() -> None:
+def test_duplicate_source_form_in_the_same_answer_keeps_first() -> None:
     payload = _ok_payload(
         glossary=[
             {
@@ -179,12 +316,15 @@ def test_duplicate_source_form_in_the_same_answer_is_rejected() -> None:
         ]
     )
 
-    with pytest.raises(ValidationError, match="source_form"):
-        validate_model_reading(
-            json.dumps(payload, ensure_ascii=False),
-            source_paragraphs=SOURCE_PARAS,
-            existing_glossary={},
-        )
+    result = validate_model_reading(
+        json.dumps(payload, ensure_ascii=False),
+        source_paragraphs=SOURCE_PARAS,
+        existing_glossary={},
+    )
+
+    assert len(result.glossary_updates) == 1
+    assert result.glossary_updates[0].portuguese_form == "Ródjia"
+    assert result.glossary_updates[0].original_shown is True
 
 
 def test_glossary_may_flip_original_shown_without_changing_form() -> None:

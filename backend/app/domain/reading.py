@@ -36,8 +36,9 @@ from app.providers.ports import FetchError, Llm, LlmError
 
 logger = logging.getLogger(__name__)
 
-# Soft models often merge paragraphs on long chapters; keep each call small.
-PARAGRAPH_BATCH_SIZE = 15
+# Keep batches small for local models (Ollama 7b): large JSON answers often
+# exceed the HTTP read timeout. Soft validation failures still split further.
+PARAGRAPH_BATCH_SIZE = 8
 # First attempt + one retry when the model answer fails validation.
 BATCH_VALIDATION_ATTEMPTS = 2
 
@@ -175,7 +176,12 @@ def _translate_paragraphs(
     batch_size: int | None = None,
     validation_attempts: int | None = None,
 ) -> ValidatedReading:
-    """Translate source paragraphs in batches; validate each batch before merging."""
+    """Translate source paragraphs in batches; validate each batch before merging.
+
+    When a batch fails validation after retries and has more than one paragraph,
+    it is split in half and each half is translated separately. That keeps the
+    default batch large for speed while recovering from soft-model drift.
+    """
     size = PARAGRAPH_BATCH_SIZE if batch_size is None else batch_size
     attempts = (
         BATCH_VALIDATION_ATTEMPTS
@@ -189,15 +195,8 @@ def _translate_paragraphs(
     translated: list[str] = []
     updates: list[GlossaryUpdate] = []
 
-    for batch in _paragraph_batches(paragraphs, size):
-        validated = _translate_batch(
-            llm,
-            system=system,
-            batch=batch,
-            glossary=working_glossary,
-            existing_forms=existing_forms,
-            attempts=attempts,
-        )
+    def _accept(validated: ValidatedReading) -> None:
+        nonlocal working_glossary
         translated.extend(validated.paragraphs)
         updates.extend(validated.glossary_updates)
         for update in validated.glossary_updates:
@@ -206,7 +205,59 @@ def _translate_paragraphs(
             work_id, working_glossary, validated.glossary_updates
         )
 
-    return ValidatedReading(paragraphs=translated, glossary_updates=updates)
+    def _translate_chunk(batch: list[str]) -> None:
+        try:
+            validated = _translate_batch(
+                llm,
+                system=system,
+                batch=batch,
+                glossary=working_glossary,
+                existing_forms=existing_forms,
+                attempts=attempts,
+            )
+        except ValidationError as exc:
+            # Smaller batches help length/count drift; not malformed JSON/glossary.
+            reason = str(exc).lower()
+            can_split = len(batch) > 1 and (
+                "length" in reason
+                or "count" in reason
+                or "empty" in reason
+                or "not a string" in reason
+            )
+            if not can_split:
+                raise
+            mid = len(batch) // 2
+            logger.warning(
+                "splitting failed batch of %s paragraphs into %s + %s after: %s",
+                len(batch),
+                mid,
+                len(batch) - mid,
+                exc,
+            )
+            _translate_chunk(batch[:mid])
+            _translate_chunk(batch[mid:])
+            return
+        _accept(validated)
+
+    for batch in _paragraph_batches(paragraphs, size):
+        _translate_chunk(batch)
+
+    # First portuguese_form wins; OR original_shown across batches.
+    coalesced: dict[str, GlossaryUpdate] = {}
+    for update in updates:
+        previous = coalesced.get(update.source_form)
+        if previous is None:
+            coalesced[update.source_form] = update
+            continue
+        coalesced[update.source_form] = GlossaryUpdate(
+            source_form=previous.source_form,
+            portuguese_form=previous.portuguese_form,
+            original_shown=previous.original_shown or update.original_shown,
+        )
+
+    return ValidatedReading(
+        paragraphs=translated, glossary_updates=list(coalesced.values())
+    )
 
 
 def _get_chapter(

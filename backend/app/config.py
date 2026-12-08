@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_base_url: str = ""
     llm_model: str = ""
+    # Read timeout for one chat-completions call. Local Ollama often needs minutes.
+    llm_timeout_seconds: float = 600.0
     search_api_url: str = ""
     search_api_key: str = ""
     # Comma-separated list of origins allowed by CORS.

@@ -60,6 +60,7 @@ def test_posts_system_and_user_messages_to_chat_completions() -> None:
             {"role": "user", "content": "USR"},
         ],
         "temperature": 0,
+        "response_format": {"type": "json_object"},
     }
 
 

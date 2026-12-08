@@ -37,6 +37,7 @@ def default_providers(settings: Settings) -> Providers:
             base_url=settings.llm_base_url,
             api_key=settings.llm_api_key,
             model=settings.llm_model,
+            timeout=settings.llm_timeout_seconds,
         )
     search: WebSearch = UnconfiguredWebSearch()
     if settings.search_api_url and settings.search_api_key:

@@ -32,7 +32,7 @@ class ChatCompletionsLlm:
         api_key: str,
         model: str,
         client: httpx.Client | None = None,
-        timeout: float = 60.0,
+        timeout: float = 300.0,
         temperature: float = 0.0,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -40,7 +40,10 @@ class ChatCompletionsLlm:
         self._api_key = api_key
         self._model = model
         self._temperature = temperature
-        self._client = client or httpx.Client(timeout=timeout)
+        # Connect fails fast; read waits for the full non-streaming completion.
+        self._client = client or httpx.Client(
+            timeout=httpx.Timeout(timeout, connect=10.0)
+        )
         self._sleep = sleep
 
     def complete(self, *, system: str, user: str) -> str:
@@ -51,6 +54,8 @@ class ChatCompletionsLlm:
                 {"role": "user", "content": user},
             ],
             "temperature": self._temperature,
+            # Soft local models often wrap JSON in prose; ask the endpoint for JSON.
+            "response_format": {"type": "json_object"},
         }
         headers = {"Authorization": f"Bearer {self._api_key}"}
         last_status: int | None = None

@@ -567,6 +567,104 @@ def test_batch_still_fails_after_validation_retries(
     assert db.execute("SELECT COUNT(*) FROM reading").fetchone()[0] == 0
 
 
+def test_conflicting_glossary_forms_across_batches_keep_first(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr("app.domain.reading.PARAGRAPH_BATCH_SIZE", 1)
+
+    fetch.pages[CHAPTER_URL] = (
+        "<html><body><article>"
+        "<p>Rodja entered.</p><p>Rodja left.</p>"
+        "</article></body></html>"
+    )
+    language.portuguese = False
+    llm.queue(
+        _model_json(
+            paragraphs=["Ródjia entrou."],
+            glossary=[
+                {
+                    "source_form": "Rodja",
+                    "portuguese_form": "Ródjia",
+                    "original_shown": True,
+                }
+            ],
+        ),
+        _model_json(
+            paragraphs=["Ródia saiu."],
+            glossary=[
+                {
+                    "source_form": "Rodja",
+                    "portuguese_form": "Ródia",
+                    "original_shown": True,
+                }
+            ],
+        ),
+    )
+
+    work_id, chapter_ids = _seed_work(db)
+    response = client.get(f"/api/works/{work_id}/chapters/{chapter_ids[0]}")
+
+    assert response.status_code == 200
+    assert response.json()["paragraphs"] == ["Ródjia entrou.", "Ródia saiu."]
+    row = db.execute(
+        "SELECT portuguese_form FROM glossary_entry"
+        " WHERE work_id = ? AND source_form = ?",
+        (work_id, "Rodja"),
+    ).fetchone()
+    assert row["portuguese_form"] == "Ródjia"
+
+
+def test_length_rejected_batch_is_split_and_retried(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr("app.domain.reading.PARAGRAPH_BATCH_SIZE", 2)
+    monkeypatch.setattr("app.domain.reading.BATCH_VALIDATION_ATTEMPTS", 1)
+
+    source_paras = [
+        "Rodja walked into the forge.",
+        "The hammer rang once against the anvil.",
+    ]
+    fetch.pages[CHAPTER_URL] = (
+        "<html><body><article>"
+        + "".join(f"<p>{p}</p>" for p in source_paras)
+        + "</article></body></html>"
+    )
+    language.portuguese = False
+
+    # First call: too long for paragraph 0 → ValidationError → split.
+    # Halves then succeed one paragraph each.
+    too_long = (
+        "Invented bulk text that has nothing to do with the forge walk and keeps "
+        "going far past any reasonable expansion of the short source line here, "
+        "adding still more filler so the length check rejects this paragraph hard."
+    )
+    llm.queue(
+        _model_json(paragraphs=[too_long, "O martelo soou."], glossary=[]),
+        _model_json(paragraphs=["Ródjia entrou na forja."], glossary=[]),
+        _model_json(paragraphs=["O martelo soou."], glossary=[]),
+    )
+
+    work_id, chapter_ids = _seed_work(db)
+    response = client.get(f"/api/works/{work_id}/chapters/{chapter_ids[0]}")
+
+    assert response.status_code == 200
+    assert response.json()["paragraphs"] == [
+        "Ródjia entrou na forja.",
+        "O martelo soou.",
+    ]
+    assert len(llm.calls) == 3
+
+
 def test_chapter_of_another_work_is_not_found(
     client: TestClient, db: sqlite3.Connection
 ) -> None:
