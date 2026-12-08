@@ -17,6 +17,7 @@ function App() {
   const [theme, setTheme] = useState<Theme>('light')
   const [themeError, setThemeError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [pendingSourceUrl, setPendingSourceUrl] = useState<string | null>(null)
   // A switch made before the saved theme arrives wins over the late answer.
   const switchedByReader = useRef(false)
 
@@ -71,9 +72,17 @@ function App() {
       )}
       <main className="app-main">
         {view === 'discover' ? (
-          <DiscoverPage />
+          <DiscoverPage
+            onOpenSite={(url) => {
+              setPendingSourceUrl(url)
+              setView('chapters')
+            }}
+          />
         ) : (
-          <ChaptersPage />
+          <ChaptersPage
+            initialSourceUrl={pendingSourceUrl}
+            onInitialUrlConsumed={() => setPendingSourceUrl(null)}
+          />
         )}
       </main>
     </div>

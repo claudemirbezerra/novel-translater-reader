@@ -1,7 +1,12 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, createDiscovery, selectDiscoveryCandidate } from '../src/api/client'
+import {
+  ApiError,
+  createDiscovery,
+  searchDiscoverySites,
+  selectDiscoveryCandidate,
+} from '../src/api/client'
 import type { Discovery } from '../src/api/types'
 import DiscoverPage from '../src/pages/DiscoverPage'
 
@@ -9,10 +14,12 @@ vi.mock('../src/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/api/client')>()),
   createDiscovery: vi.fn(),
   selectDiscoveryCandidate: vi.fn(),
+  searchDiscoverySites: vi.fn(),
 }))
 
 const create = vi.mocked(createDiscovery)
 const select = vi.mocked(selectDiscoveryCandidate)
+const searchSites = vi.mocked(searchDiscoverySites)
 
 const base: Discovery = {
   id: 'd1',
@@ -35,6 +42,7 @@ async function submit(title: string) {
 beforeEach(() => {
   create.mockReset()
   select.mockReset()
+  searchSites.mockReset()
 })
 
 describe('DiscoverPage original-name flow', () => {
@@ -169,5 +177,58 @@ describe('DiscoverPage original-name flow', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent('nome original')
     expect(screen.queryByText(RODYA)).not.toBeInTheDocument()
+  })
+
+  it('calls the sites endpoint and lists each site title and URL', async () => {
+    create.mockResolvedValue({
+      ...base,
+      candidates: [{ id: 'k1', original_title: RODYA }],
+      selected_candidate_id: 'k1',
+      sites: [],
+    })
+    searchSites.mockResolvedValue({
+      ...base,
+      candidates: [{ id: 'k1', original_title: RODYA }],
+      selected_candidate_id: 'k1',
+      sites: [
+        { rank: 1, title: 'Kakuyomu', url: 'https://kakuyomu.jp/works/1177354054885391346' },
+        { rank: 2, title: 'Other', url: 'https://other.test/novel' },
+      ],
+    })
+    const user = await submit('Rodya the hammer')
+    await user.click(await screen.findByRole('button', { name: 'Procurar sites com novel' }))
+
+    expect(searchSites).toHaveBeenCalledWith('d1')
+    expect(await screen.findByText('Kakuyomu')).toBeInTheDocument()
+    expect(screen.getByText('https://kakuyomu.jp/works/1177354054885391346')).toBeInTheDocument()
+    expect(screen.getByText('Other')).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  })
+
+  it('activates a site through onOpenSite without target=_blank', async () => {
+    const onOpenSite = vi.fn()
+    create.mockResolvedValue({
+      ...base,
+      candidates: [{ id: 'k1', original_title: RODYA }],
+      selected_candidate_id: 'k1',
+      sites: [],
+    })
+    searchSites.mockResolvedValue({
+      ...base,
+      candidates: [{ id: 'k1', original_title: RODYA }],
+      selected_candidate_id: 'k1',
+      sites: [
+        { rank: 1, title: 'Kakuyomu', url: 'https://kakuyomu.jp/works/1177354054885391346' },
+      ],
+    })
+    const user = userEvent.setup()
+    render(<DiscoverPage onOpenSite={onOpenSite} />)
+    await user.type(screen.getByLabelText('Título da novel'), 'Rodya')
+    await user.click(screen.getByRole('button', { name: 'Descobrir' }))
+    await user.click(await screen.findByRole('button', { name: 'Procurar sites com novel' }))
+    await user.click(await screen.findByRole('button', { name: /Kakuyomu/ }))
+
+    expect(onOpenSite).toHaveBeenCalledWith('https://kakuyomu.jp/works/1177354054885391346')
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 })

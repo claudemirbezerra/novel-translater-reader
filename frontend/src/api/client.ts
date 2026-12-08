@@ -88,6 +88,9 @@ export const selectDiscoveryCandidate = (discoveryId: string, candidateId: strin
     body: { candidate_id: candidateId },
   })
 
+export const searchDiscoverySites = (discoveryId: string) =>
+  request<Discovery>(`/api/discoveries/${id(discoveryId)}/sites`, { method: 'POST' })
+
 export const listWorks = () => request<WorkSummary[]>('/api/works')
 
 export const openWork = (sourceUrl: string) =>

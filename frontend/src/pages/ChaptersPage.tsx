@@ -22,10 +22,15 @@ function chapterDisplayTitle(chapter: { title_pt?: string | null; title: string 
   return chapter.title_pt || chapter.title
 }
 
+type Props = {
+  initialSourceUrl?: string | null
+  onInitialUrlConsumed?: () => void
+}
+
 // Capítulos: the shelf of works already opened, the address form, and the chapter
 // list of one work in page order. Opening a chapter shows the literary reading.
 // Only the backend API is called (constitution, V).
-export default function ChaptersPage() {
+export default function ChaptersPage({ initialSourceUrl, onInitialUrlConsumed }: Props) {
   const [shelf, setShelf] = useState<WorkSummary[] | null>(null)
   const [shelfError, setShelfError] = useState<string | null>(null)
   const [url, setUrl] = useState('')
@@ -55,21 +60,16 @@ export default function ChaptersPage() {
     }
   }, [])
 
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault()
+  async function openAddress(address: string) {
     setNotice(null)
     setWork(null)
     setOpenChapterId(null)
-    const address = url.trim()
-    if (!address) {
-      setError('Informe o endereço da página da novel.')
-      return
-    }
     setBusy(true)
     setError(null)
     try {
       const opened = await openWork(address)
       setWork(opened)
+      setUrl(opened.source_url)
       setShelf((current) =>
         (current ?? []).some((w) => w.id === opened.id)
           ? current
@@ -89,6 +89,25 @@ export default function ChaptersPage() {
     } finally {
       setBusy(false)
     }
+  }
+
+  useEffect(() => {
+    if (!initialSourceUrl) return
+    const address = initialSourceUrl
+    onInitialUrlConsumed?.()
+    void openAddress(address)
+    // Only react to a newly provided discovery URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open once per handoff
+  }, [initialSourceUrl])
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    const address = url.trim()
+    if (!address) {
+      setError('Informe o endereço da página da novel.')
+      return
+    }
+    await openAddress(address)
   }
 
   async function onPick(workId: string) {

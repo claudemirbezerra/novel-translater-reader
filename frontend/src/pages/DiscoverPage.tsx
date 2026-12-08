@@ -1,7 +1,12 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { ApiError, createDiscovery, selectDiscoveryCandidate } from '../api/client'
-import type { Discovery } from '../api/types'
+import {
+  ApiError,
+  createDiscovery,
+  searchDiscoverySites,
+  selectDiscoveryCandidate,
+} from '../api/client'
+import type { Discovery, Site } from '../api/types'
 
 const NOTICES = {
   empty_title: 'Digite o título de uma novel para descobrir o título original.',
@@ -9,8 +14,50 @@ const NOTICES = {
   no_published_title: 'Não há nome original publicado para este título.',
 } as const
 
-// Descobrir novel: published original name. Sites come in a later step.
-export default function DiscoverPage() {
+function isWebUrl(url: string): boolean {
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'http:' || protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+function SitesList({
+  sites,
+  onOpenSite,
+}: {
+  sites: Site[]
+  onOpenSite?: (url: string) => void
+}) {
+  if (sites.length === 0) return null
+  return (
+    <ol className="sites">
+      {sites.map((site) => (
+        <li key={site.rank}>
+          {isWebUrl(site.url) && onOpenSite ? (
+            <button type="button" className="site-open" onClick={() => onOpenSite(site.url)}>
+              <span className="site-title">{site.title}</span>
+              <span className="site-url">{site.url}</span>
+            </button>
+          ) : (
+            <span>
+              <span className="site-title">{site.title}</span>
+              <span className="site-url">{site.url}</span>
+            </span>
+          )}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+type Props = {
+  onOpenSite?: (url: string) => void
+}
+
+// Descobrir novel: published original name, then sites on demand.
+export default function DiscoverPage({ onOpenSite }: Props) {
   const [title, setTitle] = useState('')
   const [discovery, setDiscovery] = useState<Discovery | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -39,6 +86,10 @@ export default function DiscoverPage() {
     discovery?.search_error && discovery.candidates.length === 0
       ? discovery.search_error.message
       : null
+  const sitesSearchError =
+    discovery?.search_error && discovery.candidates.length > 0
+      ? discovery.search_error.message
+      : null
   const outcomeNotice =
     discovery && !searchErrorOnly && discovery.outcome in NOTICES
       ? NOTICES[discovery.outcome as keyof typeof NOTICES]
@@ -46,7 +97,13 @@ export default function DiscoverPage() {
   const singleTitle =
     discovery?.outcome === 'single' ? discovery.candidates[0]?.original_title : undefined
   const sitesReady =
-    discovery?.outcome === 'ambiguous' && Boolean(discovery.selected_candidate_id)
+    Boolean(discovery?.selected_candidate_id) &&
+    (discovery?.outcome === 'single' || discovery?.outcome === 'ambiguous')
+  const confirmedTitle =
+    singleTitle ||
+    (discovery?.outcome === 'ambiguous' && discovery.selected_candidate_id
+      ? discovery.candidates.find((c) => c.id === discovery.selected_candidate_id)?.original_title
+      : undefined)
 
   return (
     <section className="discover">
@@ -71,11 +128,18 @@ export default function DiscoverPage() {
       {outcomeNotice && <p role="status">{outcomeNotice}</p>}
       {discovery?.notice && <p role="status">{discovery.notice}</p>}
 
-      {singleTitle && (
+      {discovery?.outcome === 'single' && singleTitle && (
         <div className="result">
           <p className="original-title">{singleTitle}</p>
-          {/* Sites search is wired in US2; the control is visible and idle for now. */}
-          <button type="button">Procurar sites com novel</button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void run(() => searchDiscoverySites(discovery.id))}
+          >
+            Procurar sites com novel
+          </button>
+          {sitesSearchError && <p role="alert">{sitesSearchError}</p>}
+          <SitesList sites={discovery.sites} onOpenSite={onOpenSite} />
         </div>
       )}
 
@@ -98,7 +162,18 @@ export default function DiscoverPage() {
               </li>
             ))}
           </ul>
-          {sitesReady && <button type="button">Procurar sites com novel</button>}
+          {confirmedTitle && <p className="original-title">{confirmedTitle}</p>}
+          {sitesReady && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void run(() => searchDiscoverySites(discovery.id))}
+            >
+              Procurar sites com novel
+            </button>
+          )}
+          {sitesSearchError && <p role="alert">{sitesSearchError}</p>}
+          <SitesList sites={discovery.sites} onOpenSite={onOpenSite} />
         </div>
       )}
     </section>

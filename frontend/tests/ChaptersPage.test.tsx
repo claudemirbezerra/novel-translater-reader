@@ -75,6 +75,18 @@ beforeEach(() => {
   read.mockReset()
 })
 
+describe('discovery handoff', () => {
+  it('opens initialSourceUrl with openWork and reuses an existing work', async () => {
+    list.mockResolvedValue(shelf)
+    open.mockResolvedValue(work({ already_existed: true }))
+    render(<ChaptersPage initialSourceUrl={URL_A} />)
+
+    await waitFor(() => expect(open).toHaveBeenCalledWith(URL_A))
+    expect(await screen.findByRole('status')).toHaveTextContent('já estava na prateleira')
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('shelf', () => {
   it('lists the works already opened', async () => {
     await renderPage(shelf)

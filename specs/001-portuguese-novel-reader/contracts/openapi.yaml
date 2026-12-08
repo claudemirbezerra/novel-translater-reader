@@ -91,6 +91,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/discoveries/{discovery_id}/sites:
+    post:
+      operationId: searchDiscoverySites
+      summary: |
+        Busca até 10 sites com `{nome original confirmado} novel`.
+        Sem body. Usa a candidata única ou a já escolhida.
+      parameters:
+        - $ref: "#/components/parameters/DiscoveryId"
+      responses:
+        "200":
+          description: |
+            Consulta com até 10 `sites` na ordem da busca, ou `search_error`
+            com o nome original ainda presente.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Discovery"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: Não há candidata confirmada para esta consulta.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/works:
     get:
       operationId: listWorks
