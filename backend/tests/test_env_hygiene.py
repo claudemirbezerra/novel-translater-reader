@@ -26,17 +26,19 @@ EXPECTED_KEYS = {
     "LLM_API_KEY",
     "LLM_BASE_URL",
     "LLM_MODEL",
+    "LLM_TIMEOUT_SECONDS",
     "SEARCH_API_URL",
     "SEARCH_API_KEY",
     "FRONTEND_ORIGINS",
 }
-# Only the development origins of the frontend may carry a value in the example
-# (Vite's default 5173, plus 5174 when 5173 is already taken).
+# Only non-secret defaults may carry a value in the example
+# (Vite origins, plus a generous local-model read timeout).
 ALLOWED_VALUES = {
     "FRONTEND_ORIGINS": (
         "http://localhost:5173,http://127.0.0.1:5173,"
         "http://localhost:5174,http://127.0.0.1:5174"
     ),
+    "LLM_TIMEOUT_SECONDS": "600",
 }
 
 # Shapes of real credentials: an `sk-` key, a long bearer token, or a quoted key assignment.

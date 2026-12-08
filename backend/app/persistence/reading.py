@@ -169,7 +169,9 @@ def apply_glossary_updates(
 ) -> None:
     """Insert or update glossary rows. Never changes an existing portuguese_form.
 
-    Callers must validate that before writing. ``original_shown`` may flip to true.
+    Conflicting ``portuguese_form`` values are ignored so a soft model that
+    reinvents a name cannot fail the whole chapter. ``original_shown`` may
+    still flip to true.
     """
     for item in updates:
         if isinstance(item, GlossaryEntryRecord):
@@ -191,8 +193,8 @@ def apply_glossary_updates(
                 (work_id, source_form, portuguese_form, 1 if original_shown else 0),
             )
             continue
-        if existing["portuguese_form"] != portuguese_form:
-            raise ValueError("refusing to change an existing portuguese_form")
+        # Soft models often reinvent a stored Portuguese form across batches.
+        # Keep the stored form; still allow original_shown to flip to true.
         if original_shown and not existing["original_shown"]:
             conn.execute(
                 "UPDATE glossary_entry SET original_shown = 1"
