@@ -6,6 +6,10 @@ a prior Reading; with no prior Reading the chapter surfaces an error instead of
 partial text. Cached readings keyed by ``prompt_version`` + ``source_hash`` keep
 older versions (e.g. ``literary_pt_v1``) valid until the source or prompt changes.
 
+Long chapters are translated in paragraph batches so the model is less likely
+to merge or drop paragraphs. A rejected batch is retried once before the
+chapter fails. Nothing is stored until every batch validates.
+
 Writes to SQLite happen only after external provider calls finish, so a slow
 model request never holds a write lock.
 """
@@ -21,15 +25,21 @@ from app.deps import Providers
 from app.domain.extract_text import extract_main_text, split_paragraphs
 from app.domain.reading_validation import (
     GlossaryUpdate,
+    ValidatedReading,
     ValidationError,
     validate_model_reading,
 )
 from app.persistence import reading as store
 from app.persistence import works
 from app.prompts import LITERARY, load_prompt
-from app.providers.ports import FetchError, LlmError
+from app.providers.ports import FetchError, Llm, LlmError
 
 logger = logging.getLogger(__name__)
+
+# Soft models often merge paragraphs on long chapters; keep each call small.
+PARAGRAPH_BATCH_SIZE = 15
+# First attempt + one retry when the model answer fails validation.
+BATCH_VALIDATION_ATTEMPTS = 2
 
 
 class ChapterNotFound(Exception):
@@ -59,6 +69,12 @@ def _hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _paragraph_batches(paragraphs: list[str], size: int) -> list[list[str]]:
+    if size < 1:
+        raise ValueError("paragraph batch size must be at least 1")
+    return [paragraphs[i : i + size] for i in range(0, len(paragraphs), size)]
+
+
 def _format_glossary(entries: list[store.GlossaryEntryRecord]) -> str:
     if not entries:
         return "(vazio)"
@@ -71,13 +87,126 @@ def _format_glossary(entries: list[store.GlossaryEntryRecord]) -> str:
     return "\n".join(lines)
 
 
-def _user_message(text: str, entries: list[store.GlossaryEntryRecord]) -> str:
+def _user_message(
+    text: str,
+    entries: list[store.GlossaryEntryRecord],
+    *,
+    paragraph_count: int | None = None,
+) -> str:
+    count_hint = ""
+    if paragraph_count is not None:
+        count_hint = (
+            f"Este trecho tem {paragraph_count} parágrafos. "
+            f"`paragraphs` deve ter exatamente {paragraph_count} strings.\n\n"
+        )
     return (
         "## Glossário\n"
         f"{_format_glossary(entries)}\n\n"
         "## Texto\n"
-        f"{text}"
+        f"{count_hint}{text}"
     )
+
+
+def _merge_glossary_entries(
+    work_id: str,
+    entries: list[store.GlossaryEntryRecord],
+    updates: list[GlossaryUpdate],
+) -> list[store.GlossaryEntryRecord]:
+    """Fold batch glossary updates into the prompt glossary for later batches."""
+    by_source = {entry.source_form: entry for entry in entries}
+    for update in updates:
+        previous = by_source.get(update.source_form)
+        shown = update.original_shown
+        if previous is not None:
+            shown = previous.original_shown or update.original_shown
+        by_source[update.source_form] = store.GlossaryEntryRecord(
+            work_id=work_id,
+            source_form=update.source_form,
+            portuguese_form=update.portuguese_form,
+            original_shown=shown,
+        )
+    return sorted(by_source.values(), key=lambda entry: entry.source_form)
+
+
+def _translate_batch(
+    llm: Llm,
+    *,
+    system: str,
+    batch: list[str],
+    glossary: list[store.GlossaryEntryRecord],
+    existing_forms: dict[str, str],
+    attempts: int,
+) -> ValidatedReading:
+    """Call the model for one batch; retry only on ValidationError."""
+    user = _user_message(
+        "\n\n".join(batch),
+        glossary,
+        paragraph_count=len(batch),
+    )
+    last_error: ValidationError | None = None
+    for attempt in range(attempts):
+        raw = llm.complete(system=system, user=user)
+        try:
+            return validate_model_reading(
+                raw,
+                source_paragraphs=batch,
+                existing_glossary=existing_forms,
+            )
+        except ValidationError as exc:
+            last_error = exc
+            logger.warning(
+                "batch validation failed (attempt %s/%s, %s paragraphs): %s",
+                attempt + 1,
+                attempts,
+                len(batch),
+                exc,
+            )
+    assert last_error is not None
+    raise last_error
+
+
+def _translate_paragraphs(
+    llm: Llm,
+    *,
+    work_id: str,
+    system: str,
+    paragraphs: list[str],
+    glossary: list[store.GlossaryEntryRecord],
+    batch_size: int | None = None,
+    validation_attempts: int | None = None,
+) -> ValidatedReading:
+    """Translate source paragraphs in batches; validate each batch before merging."""
+    size = PARAGRAPH_BATCH_SIZE if batch_size is None else batch_size
+    attempts = (
+        BATCH_VALIDATION_ATTEMPTS
+        if validation_attempts is None
+        else validation_attempts
+    )
+    if attempts < 1:
+        raise ValueError("validation attempts must be at least 1")
+    existing_forms = {entry.source_form: entry.portuguese_form for entry in glossary}
+    working_glossary = list(glossary)
+    translated: list[str] = []
+    updates: list[GlossaryUpdate] = []
+
+    for batch in _paragraph_batches(paragraphs, size):
+        validated = _translate_batch(
+            llm,
+            system=system,
+            batch=batch,
+            glossary=working_glossary,
+            existing_forms=existing_forms,
+            attempts=attempts,
+        )
+        translated.extend(validated.paragraphs)
+        updates.extend(validated.glossary_updates)
+        for update in validated.glossary_updates:
+            existing_forms[update.source_form] = update.portuguese_form
+        working_glossary = _merge_glossary_entries(
+            work_id, working_glossary, validated.glossary_updates
+        )
+
+    return ValidatedReading(paragraphs=translated, glossary_updates=updates)
 
 
 def _get_chapter(
@@ -228,19 +357,16 @@ def read_chapter(
             prompt_version=prior.prompt_version,
         )
 
-    # Read glossary before the model call; no writes until generation finishes.
+    # Read glossary before the model call; no writes until every batch finishes.
     glossary = store.list_glossary(conn, work_id)
-    existing_forms = {e.source_form: e.portuguese_form for e in glossary}
 
     try:
-        raw = providers.llm.complete(
+        validated = _translate_paragraphs(
+            providers.llm,
+            work_id=work_id,
             system=prompt.text,
-            user=_user_message(text, glossary),
-        )
-        validated = validate_model_reading(
-            raw,
-            source_paragraphs=paragraphs,
-            existing_glossary=existing_forms,
+            paragraphs=paragraphs,
+            glossary=glossary,
         )
     except (LlmError, ValidationError) as exc:
         if prior is not None:
