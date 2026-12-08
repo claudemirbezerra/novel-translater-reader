@@ -237,7 +237,7 @@ def test_rejected_model_answer_keeps_prior_reading_with_warning(
     fetch.pages[CHAPTER_URL] = _chapter_html(
         "Rodja walked into the forge again.\n\nThe hammer rang twice against the anvil."
     )
-    llm.queue("this is not json")
+    llm.queue("this is not json", "this is still not json")
 
     response = client.get(f"/api/works/{work_id}/chapters/{chapter_id}")
 
@@ -248,6 +248,7 @@ def test_rejected_model_answer_keeps_prior_reading_with_warning(
         "Ródjia entrou na forja.",
         "O martelo ecoou uma vez contra a bigorna.",
     ]
+    assert len(llm.calls) == 3  # first success + two rejected retries
 
 
 def test_rejected_model_answer_without_prior_reading_is_an_error(
@@ -261,12 +262,13 @@ def test_rejected_model_answer_without_prior_reading_is_an_error(
     chapter_id = chapter_ids[0]
     fetch.pages[CHAPTER_URL] = _chapter_html(SOURCE_TEXT)
     language.portuguese = False
-    llm.queue("not-json")
+    llm.queue("not-json", "also-not-json")
 
     response = client.get(f"/api/works/{work_id}/chapters/{chapter_id}")
 
     assert response.status_code in (422, 502)
     assert response.json()["code"] in ("chapter_empty", "unreachable", "internal_error", "invalid_request")
+    assert len(llm.calls) == 2
     assert db.execute("SELECT COUNT(*) FROM reading").fetchone()[0] == 0
 
 
@@ -414,6 +416,155 @@ def test_literary_pt_v1_cache_is_served_when_source_hash_matches(
     assert body["served_from_cache"] is True
     assert body["prompt_version"] == "literary_pt_v1"
     assert llm.calls == []
+
+
+def test_long_chapter_is_translated_in_paragraph_batches(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr("app.domain.reading.PARAGRAPH_BATCH_SIZE", 2)
+
+    source_paras = [f"Source paragraph {i}." for i in range(1, 6)]
+    translated_paras = [f"Parágrafo traduzido {i}." for i in range(1, 6)]
+    body = "\n\n".join(source_paras)
+    fetch.pages[CHAPTER_URL] = (
+        "<html><body><article>"
+        + "".join(f"<p>{p}</p>" for p in source_paras)
+        + "</article></body></html>"
+    )
+    language.portuguese = False
+
+    llm.queue(
+        _model_json(paragraphs=translated_paras[0:2], glossary=[]),
+        _model_json(paragraphs=translated_paras[2:4], glossary=[]),
+        _model_json(
+            paragraphs=translated_paras[4:5],
+            glossary=[
+                {
+                    "source_form": "Source",
+                    "portuguese_form": "Fonte",
+                    "original_shown": True,
+                }
+            ],
+        ),
+    )
+
+    work_id, chapter_ids = _seed_work(db)
+    chapter_id = chapter_ids[0]
+    response = client.get(f"/api/works/{work_id}/chapters/{chapter_id}")
+
+    assert response.status_code == 200
+    assert response.json()["paragraphs"] == translated_paras
+    assert len(llm.calls) == 3
+    assert "Source paragraph 1." in llm.calls[0].user
+    assert "Source paragraph 2." in llm.calls[0].user
+    assert "Source paragraph 3." not in llm.calls[0].user
+    assert "Source paragraph 5." in llm.calls[2].user
+    assert body  # source assembled for the page
+
+    row = db.execute(
+        "SELECT portuguese_form FROM glossary_entry"
+        " WHERE work_id = ? AND source_form = ?",
+        (work_id, "Source"),
+    ).fetchone()
+    assert row["portuguese_form"] == "Fonte"
+
+
+def test_batch_glossary_is_carried_into_later_batches(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr("app.domain.reading.PARAGRAPH_BATCH_SIZE", 1)
+
+    fetch.pages[CHAPTER_URL] = (
+        "<html><body><article>"
+        "<p>Rodja entered.</p><p>The hammer rang.</p>"
+        "</article></body></html>"
+    )
+    language.portuguese = False
+    llm.queue(
+        _model_json(
+            paragraphs=["Ródjia entrou."],
+            glossary=[
+                {
+                    "source_form": "Rodja",
+                    "portuguese_form": "Ródjia",
+                    "original_shown": True,
+                }
+            ],
+        ),
+        _model_json(paragraphs=["O martelo soou."], glossary=[]),
+    )
+
+    work_id, chapter_ids = _seed_work(db)
+    assert client.get(f"/api/works/{work_id}/chapters/{chapter_ids[0]}").status_code == 200
+
+    assert len(llm.calls) == 2
+    assert "Rodja => Ródjia | original_shown=true" in llm.calls[1].user
+
+
+def test_paragraph_batches_split_evenly() -> None:
+    from app.domain.reading import _paragraph_batches
+
+    assert _paragraph_batches(["a", "b", "c", "d", "e"], 2) == [
+        ["a", "b"],
+        ["c", "d"],
+        ["e"],
+    ]
+    assert _paragraph_batches(["only"], 15) == [["only"]]
+
+
+def test_rejected_batch_is_retried_once_then_succeeds(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+) -> None:
+    fetch.pages[CHAPTER_URL] = _chapter_html(SOURCE_TEXT)
+    language.portuguese = False
+    llm.queue(
+        _model_json(paragraphs=["só um parágrafo"], glossary=[]),
+        _model_json(),
+    )
+
+    work_id, chapter_ids = _seed_work(db)
+    response = client.get(f"/api/works/{work_id}/chapters/{chapter_ids[0]}")
+
+    assert response.status_code == 200
+    assert response.json()["paragraphs"] == [
+        "Ródjia entrou na forja.",
+        "O martelo ecoou uma vez contra a bigorna.",
+    ]
+    assert len(llm.calls) == 2
+    assert "exatamente 2 strings" in llm.calls[0].user
+
+
+def test_batch_still_fails_after_validation_retries(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+) -> None:
+    fetch.pages[CHAPTER_URL] = _chapter_html(SOURCE_TEXT)
+    language.portuguese = False
+    llm.queue("not-json", "still-not-json")
+
+    work_id, chapter_ids = _seed_work(db)
+    response = client.get(f"/api/works/{work_id}/chapters/{chapter_ids[0]}")
+
+    assert response.status_code == 502
+    assert len(llm.calls) == 2
+    assert db.execute("SELECT COUNT(*) FROM reading").fetchone()[0] == 0
 
 
 def test_chapter_of_another_work_is_not_found(

@@ -85,11 +85,14 @@ def test_empty_paragraph_is_rejected() -> None:
 
 
 def test_paragraph_far_shorter_than_source_is_rejected() -> None:
-    # Source paragraphs are long enough that a one-word reply is outside the ratio.
+    # Need sources long enough that low bound stays above a one-word reply
+    # after MIN_LENGTH_RATIO and LENGTH_SLACK.
     long_source = [
         "Rodja walked slowly into the forge and looked at every tool on the wall "
-        "before he touched the cold iron of the hammer.",
-        "The hammer rang once against the anvil and the sound filled the room.",
+        "before he touched the cold iron of the hammer, then turned toward the "
+        "bellows and the rack of tongs that lined the far side of the room.",
+        "The hammer rang once against the anvil and the sound filled the room "
+        "while sparks jumped across the dark floor toward the open door.",
     ]
     payload = _ok_payload(paragraphs=["Ok.", "Ok."])
 
@@ -105,8 +108,10 @@ def test_paragraph_far_longer_than_source_is_rejected() -> None:
     short_source = ["Hi.", "Bye."]
     payload = {
         "paragraphs": [
-            "This is a very long invented paragraph that has nothing to do with Hi.",
-            "And another very long invented paragraph that has nothing to do with Bye.",
+            "This is a very long invented paragraph that has nothing to do with Hi "
+            "and keeps going far past any reasonable expansion of a two-letter greeting.",
+            "And another very long invented paragraph that has nothing to do with Bye "
+            "and also keeps inventing bulk text that the source never contained at all.",
         ],
         "glossary": [],
     }
@@ -117,6 +122,26 @@ def test_paragraph_far_longer_than_source_is_rejected() -> None:
             source_paragraphs=short_source,
             existing_glossary={},
         )
+
+
+def test_literary_cjk_style_expansion_within_new_band_passes() -> None:
+    # Dense short source → fluent Portuguese can legitimately grow several times.
+    source = ["彼は静かに部屋へ入った。"]
+    payload = {
+        "paragraphs": [
+            "Ele entrou no quarto em silêncio, com o cuidado de quem não queria "
+            "acordar ninguém na casa."
+        ],
+        "glossary": [],
+    }
+
+    result = validate_model_reading(
+        json.dumps(payload, ensure_ascii=False),
+        source_paragraphs=source,
+        existing_glossary={},
+    )
+
+    assert len(result.paragraphs) == 1
 
 
 def test_glossary_update_that_changes_existing_portuguese_form_is_rejected() -> None:

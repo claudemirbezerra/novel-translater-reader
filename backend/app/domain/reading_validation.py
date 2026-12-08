@@ -3,11 +3,12 @@
 Documented length rule
 ----------------------
 Each translated paragraph must stay within a ratio of its source paragraph,
-with a small absolute slack so short lines are not rejected for a few characters:
+with absolute slack so short lines and CJK→Portuguese expansion are not
+rejected for ordinary literary rewriting:
 
-- ``MIN_LENGTH_RATIO`` = 0.35 (translated may be shorter than the source)
-- ``MAX_LENGTH_RATIO`` = 3.0 (Japanese/Korean → Portuguese often expands)
-- ``LENGTH_SLACK`` = 24 characters (added on both sides of the allowed band)
+- ``MIN_LENGTH_RATIO`` = 0.25 (translated may be shorter than the source)
+- ``MAX_LENGTH_RATIO`` = 5.0 (Japanese/Korean → Portuguese often expands a lot)
+- ``LENGTH_SLACK`` = 40 characters (added on both sides of the allowed band)
 
 A paragraph outside that band is rejected as truncation or invention of bulk.
 These checks catch dropped, merged, or wildly expanded paragraphs; they cannot
@@ -20,9 +21,9 @@ import json
 import re
 from dataclasses import dataclass
 
-MIN_LENGTH_RATIO = 0.35
-MAX_LENGTH_RATIO = 3.0
-LENGTH_SLACK = 24
+MIN_LENGTH_RATIO = 0.25
+MAX_LENGTH_RATIO = 5.0
+LENGTH_SLACK = 40
 
 _FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL)
 
