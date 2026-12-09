@@ -28,8 +28,8 @@ description: "Task list for chapter sort preference and translation reprocess"
 
 **Purpose**: Orientar a implementação nesta feature sobre o app já existente (sem novo scaffold)
 
-- [ ] T001 Confirm `.specify/feature.json` `feature_directory` is `specs/005-chapter-sort-reprocess` and that `plan.md`, `spec.md`, `research.md`, `data-model.md`, `quickstart.md`, `tasks.md`, and `contracts/` are present under that directory
-- [ ] T002 [P] Read `specs/005-chapter-sort-reprocess/contracts/openapi-delta.md` and `specs/005-chapter-sort-reprocess/contracts/client-screens.md`; apply contract edits only to the canonical `specs/001-portuguese-novel-reader/contracts/openapi.yaml` plus the files named in each task
+- [x] T001 Confirm `.specify/feature.json` `feature_directory` is `specs/005-chapter-sort-reprocess` and that `plan.md`, `spec.md`, `research.md`, `data-model.md`, `quickstart.md`, `tasks.md`, and `contracts/` are present under that directory
+- [x] T002 [P] Read `specs/005-chapter-sort-reprocess/contracts/openapi-delta.md` and `specs/005-chapter-sort-reprocess/contracts/client-screens.md`; apply contract edits only to the canonical `specs/001-portuguese-novel-reader/contracts/openapi.yaml` plus the files named in each task
 
 ---
 
