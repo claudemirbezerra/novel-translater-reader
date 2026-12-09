@@ -325,6 +325,8 @@ def read_chapter(
     providers: Providers,
     work_id: str,
     chapter_id: str,
+    *,
+    refresh: bool = False,
 ) -> ChapterReadingResult:
     chapter = _get_chapter(conn, work_id, chapter_id)
 
@@ -386,11 +388,13 @@ def read_chapter(
 
     prompt = load_prompt(LITERARY)
     if (
-        prior is not None
+        not refresh
+        and prior is not None
         and prior.source_hash == content_hash
         and prior.prompt_version == prompt.version
     ):
         # Cache hit: refresh the source row only, no model call.
+        # Explicit refresh=True skips this path (reader-requested retranslate).
         store.upsert_source(
             conn,
             chapter_id=chapter_id,

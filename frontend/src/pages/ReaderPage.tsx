@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, readChapter, RequestAbortedError } from '../api/client'
-import { queuePositionSave } from '../api/positionQueue'
+import { voidPositionSave } from '../api/positionQueue'
 import type { ChapterReading, ChapterSummary, Position } from '../api/types'
 import ChapterNav from '../components/ChapterNav'
 
@@ -16,6 +16,9 @@ function messageOf(error: unknown): string {
 // navigation from the ordered chapter list of this work.
 // AbortController cancels an in-flight GET when StrictMode remounts or the
 // chapter changes, so a discarded effect cannot start a second paid generation.
+//
+// Reprocessar calls GET with refresh=true without wiping the current text until
+// a successful response arrives (or a hard failure with no useful body).
 //
 // The reading point: the chapter opens at `startParagraph` (the saved one, limited
 // to the last paragraph), and the topmost visible paragraph is saved with
@@ -40,7 +43,9 @@ export default function ReaderPage({
   const [reading, setReading] = useState<ChapterReading | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(true)
+  const [reprocessing, setReprocessing] = useState(false)
   const paragraphRefs = useRef<(HTMLParagraphElement | null)[]>([])
+  const reprocessController = useRef<AbortController | null>(null)
   // Read when the chapter loads; a later change of these props must not rerun the effect.
   const startRef = useRef(startParagraph)
   const savedRef = useRef(onPositionSaved)
@@ -50,6 +55,9 @@ export default function ReaderPage({
   })
 
   useEffect(() => {
+    reprocessController.current?.abort()
+    reprocessController.current = null
+    setReprocessing(false)
     const controller = new AbortController()
     setBusy(true)
     setError(null)
@@ -66,6 +74,8 @@ export default function ReaderPage({
       })
     return () => {
       controller.abort()
+      reprocessController.current?.abort()
+      reprocessController.current = null
     }
   }, [workId, chapterId])
 
@@ -86,7 +96,7 @@ export default function ReaderPage({
     function persist(index: number) {
       if (index === lastSaved) return
       lastSaved = index
-      void queuePositionSave(workId, { chapter_id: chapterId, paragraph_index: index }).then(
+      void voidPositionSave(workId, { chapter_id: chapterId, paragraph_index: index }).then(
         (saved) => {
           if (saved) savedRef.current?.(saved)
         },
@@ -137,6 +147,30 @@ export default function ReaderPage({
       if (pending !== null) persist(pending)
     }
   }, [current, workId, chapterId])
+
+  async function reprocess() {
+    if (reprocessing) return
+    const controller = new AbortController()
+    reprocessController.current = controller
+    setReprocessing(true)
+    setError(null)
+    try {
+      const result = await readChapter(workId, chapterId, controller.signal, {
+        refresh: true,
+      })
+      if (controller.signal.aborted) return
+      setReading(result)
+    } catch (e: unknown) {
+      if (e instanceof RequestAbortedError || controller.signal.aborted) return
+      setError(messageOf(e))
+    } finally {
+      if (reprocessController.current === controller) {
+        reprocessController.current = null
+      }
+      setReprocessing(false)
+    }
+  }
+
   // Title from the ordered list so previous/next still name the chapter when
   // the reading request is loading or failed (same error text for every chapter).
   // Prefer title_pt so Capítulos and Reader stay aligned before the API responds.
@@ -153,10 +187,23 @@ export default function ReaderPage({
           onNext={onNavigate}
           onBackToList={onBack}
         />
+        {current && (
+          <button
+            type="button"
+            className="reader-reprocess"
+            disabled={reprocessing}
+            onClick={() => {
+              void reprocess()
+            }}
+          >
+            {reprocessing ? 'Reprocessando…' : 'Reprocessar'}
+          </button>
+        )}
       </div>
 
       {listTitle && !current && <h2>{listTitle}</h2>}
       {busy && !current && !error && <p>Carregando…</p>}
+      {reprocessing && current && <p role="status">Regenerando tradução…</p>}
       {error && <p role="alert">{error}</p>}
       {current?.warning && <p role="status">{current.warning}</p>}
 
