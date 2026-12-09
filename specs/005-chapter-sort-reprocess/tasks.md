@@ -116,10 +116,10 @@ description: "Task list for chapter sort preference and translation reprocess"
 
 **Purpose**: Alinhar contrato/cliente e validar o quickstart sem complexidade extra (FR-013)
 
-- [ ] T021 [P] Ensure `frontend/src/api/client.ts` `getPreferences` / `putPreferences` and any OpenAPI route tests in `backend/tests/test_openapi_routes.py` match the updated canonical `specs/001-portuguese-novel-reader/contracts/openapi.yaml`
-- [ ] T022 [P] Skim UI copy/accessibility for the sort control and Reprocessar button in `frontend/src/pages/ChaptersPage.tsx` and `frontend/src/pages/ReaderPage.tsx` (clear labels, no extra panels)
-- [ ] T023 Run the validation commands in `specs/005-chapter-sort-reprocess/quickstart.md` (`uv run pytest`, `npm test`, `npm run lint`) and fix regressions introduced by this feature only
-- [ ] T024 Open/update the PR from branch `005-chapter-sort-reprocess` summarizing US1–US3 (delivery note from spec Assumptions)
+- [x] T021 [P] Ensure `frontend/src/api/client.ts` `getPreferences` / `putPreferences` and any OpenAPI route tests in `backend/tests/test_openapi_routes.py` match the updated canonical `specs/001-portuguese-novel-reader/contracts/openapi.yaml`
+- [x] T022 [P] Skim UI copy/accessibility for the sort control and Reprocessar button in `frontend/src/pages/ChaptersPage.tsx` and `frontend/src/pages/ReaderPage.tsx` (clear labels, no extra panels)
+- [x] T023 Run the validation commands in `specs/005-chapter-sort-reprocess/quickstart.md` (`uv run pytest`, `npm test`, `npm run lint`) and fix regressions introduced by this feature only
+- [x] T024 Open/update the PR from branch `005-chapter-sort-reprocess` summarizing US1–US3 (delivery note from spec Assumptions)
 
 ---
 
