@@ -57,15 +57,15 @@ description: "Task list for chapter sort preference and translation reprocess"
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T006 [P] [US1] Add failing tests in `backend/tests/test_reading.py` (or `backend/tests/test_reading_refresh.py`): `GET` without `refresh` still serves cache when source_hash + prompt_version match; `GET` with `refresh=true` calls the fake LLM even with a valid cache; successful refresh replaces stored paragraphs and returns `served_from_cache=false`; failed refresh with prior reading returns prior paragraphs + `warning` and logs the cause; failed refresh without prior returns 502 `unreachable` with the friendly message
-- [ ] T007 [P] [US1] Add failing tests in `frontend/tests/ReaderPage.test.tsx`: a Reprocessar control is visible when a reading is shown; activating it calls `readChapter` with `refresh=true` without clearing the current paragraphs until the response; in-flight click is disabled / ignored; success updates paragraphs; hard failure keeps prior text and shows a friendly alert
+- [x] T006 [P] [US1] Add failing tests in `backend/tests/test_reading.py` (or `backend/tests/test_reading_refresh.py`): `GET` without `refresh` still serves cache when source_hash + prompt_version match; `GET` with `refresh=true` calls the fake LLM even with a valid cache; successful refresh replaces stored paragraphs and returns `served_from_cache=false`; failed refresh with prior reading returns prior paragraphs + `warning` and logs the cause; failed refresh without prior returns 502 `unreachable` with the friendly message
+- [x] T007 [P] [US1] Add failing tests in `frontend/tests/ReaderPage.test.tsx`: a Reprocessar control is visible when a reading is shown; activating it calls `readChapter` with `refresh=true` without clearing the current paragraphs until the response; in-flight click is disabled / ignored; success updates paragraphs; hard failure keeps prior text and shows a friendly alert
 
 ### Implementation for User Story 1
 
-- [ ] T008 [US1] Add `refresh: bool = False` to `read_chapter` in `backend/app/domain/reading.py` so that when `refresh` is true the cache-hit path is skipped and a new generation runs; on success upsert/replace the stored reading; on failure keep the existing keep-prior + `warning` / `GenerationFailed` behavior and log the cause
-- [ ] T009 [US1] Wire query param `refresh` in `backend/app/api/chapters.py` (`GET /{work_id}/chapters/{chapter_id}`) and pass it into the domain; default omitted/`false` preserves current behavior
-- [ ] T010 [US1] Extend `readChapter` in `frontend/src/api/client.ts` (and types if needed in `frontend/src/api/types.ts`) to accept optional `refresh` and call `GET .../chapters/{id}?refresh=true` when set
-- [ ] T011 [US1] Add the Reprocessar action in `frontend/src/pages/ReaderPage.tsx` per `specs/005-chapter-sort-reprocess/contracts/client-screens.md`: show regenerating state without wiping current text; abort in-flight open on unmount/chapter change as today; block concurrent reprocess of the same chapter
+- [x] T008 [US1] Add `refresh: bool = False` to `read_chapter` in `backend/app/domain/reading.py` so that when `refresh` is true the cache-hit path is skipped and a new generation runs; on success upsert/replace the stored reading; on failure keep the existing keep-prior + `warning` / `GenerationFailed` behavior and log the cause
+- [x] T009 [US1] Wire query param `refresh` in `backend/app/api/chapters.py` (`GET /{work_id}/chapters/{chapter_id}`) and pass it into the domain; default omitted/`false` preserves current behavior
+- [x] T010 [US1] Extend `readChapter` in `frontend/src/api/client.ts` (and types if needed in `frontend/src/api/types.ts`) to accept optional `refresh` and call `GET .../chapters/{id}?refresh=true` when set
+- [x] T011 [US1] Add the Reprocessar action in `frontend/src/pages/ReaderPage.tsx` per `specs/005-chapter-sort-reprocess/contracts/client-screens.md`: show regenerating state without wiping current text; abort in-flight open on unmount/chapter change as today; block concurrent reprocess of the same chapter
 
 **Checkpoint**: User Story 1 works — explicit reprocess bypasses cache and recovers bad stored readings
 

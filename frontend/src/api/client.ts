@@ -103,8 +103,18 @@ export const getWork = (workId: string) => request<Work>(`/api/works/${id(workId
 export const requestChapter = (body: ChapterRequest) =>
   request<ChapterRequestResult>('/api/chapter-requests', { method: 'POST', body })
 
-export const readChapter = (workId: string, chapterId: string, signal?: AbortSignal) =>
-  request<ChapterReading>(`/api/works/${id(workId)}/chapters/${id(chapterId)}`, { signal })
+export const readChapter = (
+  workId: string,
+  chapterId: string,
+  signal?: AbortSignal,
+  options?: { refresh?: boolean },
+) => {
+  const query = options?.refresh ? '?refresh=true' : ''
+  return request<ChapterReading>(
+    `/api/works/${id(workId)}/chapters/${id(chapterId)}${query}`,
+    { signal },
+  )
+}
 
 export const savePosition = (workId: string, position: Position) =>
   request<Position>(`/api/works/${id(workId)}/position`, { method: 'PUT', body: position })

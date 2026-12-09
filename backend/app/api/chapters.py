@@ -2,7 +2,7 @@
 
 import logging
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
 from app.deps import DbDep, ProvidersDep
@@ -29,10 +29,16 @@ class ChapterReading(BaseModel):
 
 @router.get("/{work_id}/chapters/{chapter_id}", response_model=ChapterReading)
 def read_chapter(
-    work_id: str, chapter_id: str, conn: DbDep, providers: ProvidersDep
+    work_id: str,
+    chapter_id: str,
+    conn: DbDep,
+    providers: ProvidersDep,
+    refresh: bool = Query(False),
 ) -> ChapterReading:
     try:
-        result = flow.read_chapter(conn, providers, work_id, chapter_id)
+        result = flow.read_chapter(
+            conn, providers, work_id, chapter_id, refresh=refresh
+        )
     except flow.ChapterNotFound as exc:
         raise ApiError(404, "not_found", "Capítulo não encontrado.") from exc
     except flow.ChapterEmpty as exc:

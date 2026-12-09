@@ -161,6 +161,16 @@ body {
 
 .reader-toolbar {
   margin-bottom: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.reader-reprocess {
+  font: inherit;
+  padding: 0.5rem 0.75rem;
+  min-height: 2.75rem;
 }
 
 .chapter-nav {

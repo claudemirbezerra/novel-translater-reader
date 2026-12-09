@@ -219,6 +219,93 @@ def test_second_open_with_same_source_and_prompt_uses_cache_without_model(
     assert len(llm.calls) == 1
 
 
+def test_refresh_true_bypasses_cache_and_replaces_reading(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+) -> None:
+    work_id, chapter_ids = _seed_work(db)
+    chapter_id = chapter_ids[0]
+    fetch.pages[CHAPTER_URL] = _chapter_html(SOURCE_TEXT)
+    language.portuguese = False
+    llm.queue(_model_json())
+    first = client.get(f"/api/works/{work_id}/chapters/{chapter_id}")
+    assert first.status_code == 200
+    assert first.json()["served_from_cache"] is False
+
+    refreshed = [
+        "Ródjia voltou à forja.",
+        "O martelo ecoou de novo contra a bigorna.",
+    ]
+    llm.queue(_model_json(paragraphs=refreshed, glossary=[]))
+    response = client.get(
+        f"/api/works/{work_id}/chapters/{chapter_id}",
+        params={"refresh": True},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["served_from_cache"] is False
+    assert body["paragraphs"] == refreshed
+    assert len(llm.calls) == 2
+    again = client.get(f"/api/works/{work_id}/chapters/{chapter_id}")
+    assert again.json()["paragraphs"] == refreshed
+    assert again.json()["served_from_cache"] is True
+
+
+def test_refresh_failure_with_prior_keeps_warning(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+) -> None:
+    work_id, chapter_ids = _seed_work(db)
+    chapter_id = chapter_ids[0]
+    fetch.pages[CHAPTER_URL] = _chapter_html(SOURCE_TEXT)
+    language.portuguese = False
+    llm.queue(_model_json())
+    assert client.get(f"/api/works/{work_id}/chapters/{chapter_id}").status_code == 200
+
+    llm.queue("not-json", "still-not-json")
+    response = client.get(
+        f"/api/works/{work_id}/chapters/{chapter_id}",
+        params={"refresh": True},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["warning"]
+    assert body["paragraphs"] == [
+        "Ródjia entrou na forja.",
+        "O martelo ecoou uma vez contra a bigorna.",
+    ]
+
+
+def test_refresh_failure_without_prior_is_502(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+) -> None:
+    work_id, chapter_ids = _seed_work(db)
+    chapter_id = chapter_ids[0]
+    fetch.pages[CHAPTER_URL] = _chapter_html(SOURCE_TEXT)
+    language.portuguese = False
+    llm.fail_next("refresh failed cold")
+
+    response = client.get(
+        f"/api/works/{work_id}/chapters/{chapter_id}",
+        params={"refresh": True},
+    )
+
+    assert response.status_code == 502
+    assert response.json()["code"] == "unreachable"
+
+
 def test_rejected_model_answer_keeps_prior_reading_with_warning(
     client: TestClient,
     db: sqlite3.Connection,

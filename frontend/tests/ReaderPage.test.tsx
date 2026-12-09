@@ -32,6 +32,10 @@ vi.mock('../src/api/client', async (importOriginal) => ({
   savePosition: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock('../src/api/positionQueue', () => ({
+  voidPositionSave: vi.fn().mockResolvedValue(null),
+}))
+
 const read = vi.mocked(readChapter)
 
 function reading(overrides: Partial<ChapterReading> = {}): ChapterReading {
@@ -171,5 +175,57 @@ describe('ReaderPage', () => {
     await user.click(screen.getByRole('button', { name: /próximo/i }))
 
     expect(onNavigate).toHaveBeenCalledWith('c3')
+  })
+
+  it('offers Reprocessar and refreshes without clearing current text until success', async () => {
+    read.mockResolvedValueOnce(reading())
+    let finishRefresh: (value: ChapterReading) => void = () => {}
+    const refreshPromise = new Promise<ChapterReading>((resolve) => {
+      finishRefresh = resolve
+    })
+    read.mockReturnValueOnce(refreshPromise)
+    const user = userEvent.setup()
+    renderReader('c1')
+    await screen.findByRole('article')
+    expect(screen.getByText('Ródjia entrou na forja.')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^reprocessar$/i }))
+
+    expect(read).toHaveBeenLastCalledWith('w1', 'c1', expect.any(AbortSignal), {
+      refresh: true,
+    })
+    expect(screen.getByText('Ródjia entrou na forja.')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/regenerando/i)
+    expect(screen.getByRole('button', { name: /reprocessando/i })).toBeDisabled()
+
+    finishRefresh(
+      reading({
+        paragraphs: ['Nova tradução da forja.', 'Martelo renovado.'],
+        served_from_cache: false,
+      }),
+    )
+
+    expect(await screen.findByText('Nova tradução da forja.')).toBeInTheDocument()
+    expect(screen.queryByText('Ródjia entrou na forja.')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^reprocessar$/i })).toBeEnabled()
+  })
+
+  it('keeps prior paragraphs and shows an alert when reprocess fails hard', async () => {
+    read.mockResolvedValueOnce(reading())
+    read.mockRejectedValueOnce(
+      new ApiError(
+        502,
+        'unreachable',
+        'Não foi possível preparar a leitura deste capítulo agora. Tente de novo.',
+      ),
+    )
+    const user = userEvent.setup()
+    renderReader('c1')
+    await screen.findByRole('article')
+
+    await user.click(screen.getByRole('button', { name: /^reprocessar$/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível preparar/i)
+    expect(screen.getByText('Ródjia entrou na forja.')).toBeInTheDocument()
   })
 })
