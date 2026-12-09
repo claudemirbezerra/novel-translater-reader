@@ -47,7 +47,16 @@ LENGTH_SLACK = 40
 SHORT_SOURCE_CHARS = 32
 SHORT_SOURCE_MAX_ABS = 160
 
+# Leftover hiragana/katakana/kanji/hangul after stripping justified spans.
+# Reject when residue looks like untranslated prose, not a name in parentheses.
+SOURCE_SCRIPT_MIN_CHARS = 10
+SOURCE_SCRIPT_RATIO = 0.12
+
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
+_SOURCE_SCRIPT = re.compile(
+    r"[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uac00-\ud7af]+"
+)
+_PARENTHETICAL = re.compile(r"[（(][^）)]*[）)]")
 
 
 class ValidationError(Exception):
@@ -167,6 +176,31 @@ def _coerce_original_shown(value: object) -> bool:
     return False
 
 
+def _source_script_residue_chars(text: str, justified_forms: set[str]) -> int:
+    """Count CJK/hangul left after removing glossary forms and parentheticals."""
+    cleaned = text
+    for form in sorted(justified_forms, key=len, reverse=True):
+        if form:
+            cleaned = cleaned.replace(form, "")
+    cleaned = _PARENTHETICAL.sub("", cleaned)
+    return sum(len(match) for match in _SOURCE_SCRIPT.findall(cleaned))
+
+
+def _assert_no_substantial_source_script(
+    paragraphs: list[str], justified_forms: set[str]
+) -> None:
+    for index, paragraph in enumerate(paragraphs):
+        residue = _source_script_residue_chars(paragraph, justified_forms)
+        if residue < SOURCE_SCRIPT_MIN_CHARS:
+            continue
+        compact = len(re.sub(r"\s+", "", paragraph)) or 1
+        if residue / compact >= SOURCE_SCRIPT_RATIO:
+            raise ValidationError(
+                f"paragraph {index} still contains substantial source-script prose "
+                f"(residue={residue} chars)"
+            )
+
+
 def validate_model_reading(
     raw: str,
     *,
@@ -239,5 +273,8 @@ def validate_model_reading(
                 original_shown=original_shown,
             )
         )
+
+    justified = set(existing_glossary) | set(seen_in_response)
+    _assert_no_substantial_source_script(cleaned, justified)
 
     return ValidatedReading(paragraphs=cleaned, glossary_updates=updates)

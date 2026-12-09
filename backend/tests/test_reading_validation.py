@@ -346,3 +346,60 @@ def test_glossary_may_flip_original_shown_without_changing_form() -> None:
 
     assert result.glossary_updates[0].portuguese_form == "Ródjia"
     assert result.glossary_updates[0].original_shown is True
+
+
+def test_substantial_cjk_residue_is_rejected() -> None:
+    leftover = (
+        "ロッドジャは鍛冶屋に入った。"
+        "ハンマーが金床に一度響いた。"
+    )
+    payload = _ok_payload(
+        paragraphs=[leftover, "O martelo ecoou uma vez contra a bigorna."],
+        glossary=[],
+    )
+
+    with pytest.raises(ValidationError, match="source-script"):
+        validate_model_reading(
+            json.dumps(payload, ensure_ascii=False),
+            source_paragraphs=SOURCE_PARAS,
+            existing_glossary={},
+        )
+
+
+def test_portuguese_with_parenthetical_original_is_accepted() -> None:
+    payload = _ok_payload(
+        paragraphs=[
+            "Ródjia (ロッドジャ) entrou na forja.",
+            "O martelo ecoou uma vez contra a bigorna.",
+        ],
+        glossary=[
+            {
+                "source_form": "ロッドジャ",
+                "portuguese_form": "Ródjia",
+                "original_shown": True,
+            }
+        ],
+    )
+
+    result = validate_model_reading(
+        json.dumps(payload, ensure_ascii=False),
+        source_paragraphs=SOURCE_PARAS,
+        existing_glossary={},
+    )
+
+    assert "Ródjia" in result.paragraphs[0]
+
+
+def test_hangul_residue_block_is_rejected() -> None:
+    leftover = "로드자는 대장간에 들어갔다. 망치가 한 번 울렸다."
+    payload = _ok_payload(
+        paragraphs=[leftover, "O martelo ecoou uma vez contra a bigorna."],
+        glossary=[],
+    )
+
+    with pytest.raises(ValidationError, match="source-script"):
+        validate_model_reading(
+            json.dumps(payload, ensure_ascii=False),
+            source_paragraphs=SOURCE_PARAS,
+            existing_glossary={},
+        )
