@@ -39,9 +39,9 @@ description: "Task list for chapter sort preference and translation reprocess"
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T003 Update `Preferences` and `GET`/`PUT /api/preferences` in `specs/001-portuguese-novel-reader/contracts/openapi.yaml` per `specs/005-chapter-sort-reprocess/contracts/openapi-delta.md`: add required `chapter_sort` enum `source` | `reversed` (default behavior for legacy DBs: `source`). Also document query parameter `refresh` (boolean, optional, default `false`) on `GET /api/works/{work_id}/chapters/{chapter_id}` in the same file so `backend/tests/test_openapi_routes.py` can stay aligned once routes land
-- [ ] T004 In `backend/app/persistence/schema.sql` and `_add_missing_columns` in `backend/app/persistence/db.py`, add `reader_preference.chapter_sort TEXT NOT NULL DEFAULT 'source'` (constraint/enum values exactly `source` and `reversed` as in data-model.md). Existing single-row theme preference keeps working
-- [ ] T005 Extend `backend/app/persistence/preferences.py` and `backend/app/api/preferences.py` so get/put read and write both `theme` and `chapter_sort`; reject unknown `chapter_sort` with a clear request error; never touch reading position when saving preferences
+- [x] T003 Update `Preferences` and `GET`/`PUT /api/preferences` in `specs/001-portuguese-novel-reader/contracts/openapi.yaml` per `specs/005-chapter-sort-reprocess/contracts/openapi-delta.md`: add required `chapter_sort` enum `source` | `reversed` (default behavior for legacy DBs: `source`). Also document query parameter `refresh` (boolean, optional, default `false`) on `GET /api/works/{work_id}/chapters/{chapter_id}` in the same file so `backend/tests/test_openapi_routes.py` can stay aligned once routes land
+- [x] T004 In `backend/app/persistence/schema.sql` and `_add_missing_columns` in `backend/app/persistence/db.py`, add `reader_preference.chapter_sort TEXT NOT NULL DEFAULT 'source'` (constraint/enum values exactly `source` and `reversed` as in data-model.md). Existing single-row theme preference keeps working
+- [x] T005 Extend `backend/app/persistence/preferences.py` and `backend/app/api/preferences.py` so get/put read and write both `theme` and `chapter_sort`; reject unknown `chapter_sort` with a clear request error; never touch reading position when saving preferences
 
 **Checkpoint**: Foundation ready — OpenAPI + preferences persistence support `chapter_sort` and document `refresh`
 

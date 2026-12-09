@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { getPreferences, putPreferences } from './api/client'
-import type { Theme } from './api/types'
+import type { ChapterSort, Theme } from './api/types'
 import AppMenu from './components/AppMenu'
 import type { View } from './components/AppMenu'
 import ThemeToggle from './components/ThemeToggle'
@@ -10,11 +10,12 @@ import DiscoverPage from './pages/DiscoverPage'
 const THEME_SAVE_ERROR = 'Não foi possível salvar o tema. Tente de novo.'
 
 // App shell: title, the two-item menu, the theme control, and the page of the
-// chosen destination. The theme comes from GET /api/preferences on entry and is
-// saved by PUT /api/preferences on a switch; it never touches the reading position.
+// chosen destination. Preferences come from GET /api/preferences on entry;
+// saving theme (and later chapter_sort) never touches the reading position.
 function App() {
   const [view, setView] = useState<View>('discover')
   const [theme, setTheme] = useState<Theme>('light')
+  const [chapterSort, setChapterSort] = useState<ChapterSort>('source')
   const [themeError, setThemeError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [pendingSourceUrl, setPendingSourceUrl] = useState<string | null>(null)
@@ -25,7 +26,10 @@ function App() {
     let cancelled = false
     getPreferences()
       .then((preferences) => {
-        if (!cancelled && !switchedByReader.current) setTheme(preferences.theme)
+        if (!cancelled && !switchedByReader.current) {
+          setTheme(preferences.theme)
+          setChapterSort(preferences.chapter_sort)
+        }
       })
       .catch(() => {
         // Without the saved theme the reader keeps the default (light).
@@ -47,7 +51,7 @@ function App() {
     setTheme(next)
     setSaving(true)
     try {
-      await putPreferences({ theme: next })
+      await putPreferences({ theme: next, chapter_sort: chapterSort })
     } catch {
       setTheme(previous)
       setThemeError(THEME_SAVE_ERROR)

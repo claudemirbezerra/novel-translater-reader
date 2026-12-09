@@ -3,11 +3,15 @@
 -- Every statement is idempotent so the schema can run on each start.
 
 -- ReaderPreference: a single row.
+-- chapter_sort: source = discovery order; reversed = inverted for display.
 CREATE TABLE IF NOT EXISTS reader_preference (
-    id    INTEGER PRIMARY KEY CHECK (id = 1),
-    theme TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'night'))
+    id           INTEGER PRIMARY KEY CHECK (id = 1),
+    theme        TEXT NOT NULL DEFAULT 'light' CHECK (theme IN ('light', 'night')),
+    chapter_sort TEXT NOT NULL DEFAULT 'source' CHECK (chapter_sort IN ('source', 'reversed'))
 );
 
+-- Only id+theme so older DBs without chapter_sort still accept this seed;
+-- new tables get chapter_sort from the column DEFAULT; migrations add it later.
 INSERT OR IGNORE INTO reader_preference (id, theme) VALUES (1, 'light');
 
 -- Work: one row per source_url.

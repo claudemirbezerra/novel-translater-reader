@@ -18,8 +18,11 @@ export interface ApiErrorBody {
 
 export type Theme = 'light' | 'night'
 
+export type ChapterSort = 'source' | 'reversed'
+
 export interface Preferences {
   theme: Theme
+  chapter_sort: ChapterSort
 }
 
 export type DiscoveryOutcome =
