@@ -14,6 +14,22 @@ vi.mock('../src/api/client', async (importOriginal) => ({
   savePosition: vi.fn(),
 }))
 
+// Keep the same in-order queue as production so late answers cannot leapfrog.
+const positionTails = new Map<string, Promise<unknown>>()
+vi.mock('../src/api/positionQueue', () => ({
+  voidPositionSave: vi.fn((workId: string, position: Position) => {
+    const run = (positionTails.get(workId) ?? Promise.resolve()).then(async () => {
+      try {
+        return (await savePosition(workId, position)) ?? position
+      } catch {
+        return null
+      }
+    })
+    positionTails.set(workId, run)
+    return run
+  }),
+}))
+
 const list = vi.mocked(listWorks)
 const get = vi.mocked(getWork)
 const read = vi.mocked(readChapter)
@@ -70,6 +86,7 @@ beforeEach(() => {
   read.mockReset()
   save.mockReset()
   save.mockImplementation(async (_workId, position) => position)
+  positionTails.clear()
 })
 
 afterEach(() => {
