@@ -22,6 +22,10 @@ vi.mock('../src/api/client', async (importOriginal) => ({
   savePosition: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock('../src/api/positionQueue', () => ({
+  voidPositionSave: vi.fn().mockResolvedValue(null),
+}))
+
 const list = vi.mocked(listWorks)
 const open = vi.mocked(openWork)
 const get = vi.mocked(getWork)
@@ -142,6 +146,38 @@ describe('shelf', () => {
       'Capítulo um',
       'Capítulo dois',
       'Capítulo três',
+    ])
+  })
+
+  it('reverses the chapter list when chapterSort is reversed and reports the change', async () => {
+    const onChapterSortChange = vi.fn()
+    list.mockResolvedValue(shelf)
+    get.mockResolvedValue(work())
+    const user = userEvent.setup()
+    const { rerender } = render(
+      <ChaptersPage
+        chapterSort="source"
+        onChapterSortChange={onChapterSortChange}
+      />,
+    )
+    await waitFor(() => expect(list).toHaveBeenCalled())
+    await user.click(await screen.findByRole('button', { name: URL_A }))
+    await screen.findByRole('list', { name: 'Capítulos da obra' })
+
+    await user.selectOptions(screen.getByLabelText(/ordem da lista/i), 'reversed')
+    expect(onChapterSortChange).toHaveBeenCalledWith('reversed')
+
+    rerender(
+      <ChaptersPage
+        chapterSort="reversed"
+        onChapterSortChange={onChapterSortChange}
+      />,
+    )
+    const chapters = screen.getByRole('list', { name: 'Capítulos da obra' })
+    expect(within(chapters).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Capítulo três',
+      'Capítulo dois',
+      'Capítulo um',
     ])
   })
 

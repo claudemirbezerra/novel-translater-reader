@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError, getWork, listWorks, openWork, requestChapter } from '../api/client'
-import type { ChapterSummary, Position, Work, WorkSummary } from '../api/types'
+import type { ChapterSort, ChapterSummary, Position, Work, WorkSummary } from '../api/types'
+import { orderChapters } from '../lib/chapterOrder'
 import ReaderPage from './ReaderPage'
 
 const GENERIC_ERROR = 'Algo deu errado. Tente de novo.'
@@ -25,12 +26,19 @@ function chapterDisplayTitle(chapter: { title_pt?: string | null; title: string 
 type Props = {
   initialSourceUrl?: string | null
   onInitialUrlConsumed?: () => void
+  chapterSort?: ChapterSort
+  onChapterSortChange?: (sort: ChapterSort) => void | Promise<void>
 }
 
 // Capítulos: the shelf of works already opened, the address form, and the chapter
-// list of one work in page order. Opening a chapter shows the literary reading.
-// Only the backend API is called (constitution, V).
-export default function ChaptersPage({ initialSourceUrl, onInitialUrlConsumed }: Props) {
+// list of one work in display order (source or reversed). Opening a chapter shows
+// the literary reading. Only the backend API is called (constitution, V).
+export default function ChaptersPage({
+  initialSourceUrl,
+  onInitialUrlConsumed,
+  chapterSort = 'source',
+  onChapterSortChange,
+}: Props) {
   const [shelf, setShelf] = useState<WorkSummary[] | null>(null)
   const [shelfError, setShelfError] = useState<string | null>(null)
   const [url, setUrl] = useState('')
@@ -199,7 +207,7 @@ export default function ChaptersPage({ initialSourceUrl, onInitialUrlConsumed }:
     }
   }
 
-  const chapters = work ? [...work.chapters].sort((a, b) => a.order_index - b.order_index) : []
+  const chapters = work ? orderChapters(work.chapters, chapterSort) : []
 
   // Opening the chapter where the reader stopped goes back to that paragraph;
   // any other chapter opens at its start.
@@ -348,6 +356,24 @@ export default function ChaptersPage({ initialSourceUrl, onInitialUrlConsumed }:
               {resumeAt.paragraph_index + 1})
             </button>
           )}
+          <div className="chapter-sort">
+            <label>
+              Ordem da lista
+              <select
+                value={chapterSort}
+                disabled={busy || !onChapterSortChange}
+                onChange={(e) => {
+                  const next = e.target.value as ChapterSort
+                  if (next === 'source' || next === 'reversed') {
+                    void onChapterSortChange?.(next)
+                  }
+                }}
+              >
+                <option value="source">Mais antigos primeiro</option>
+                <option value="reversed">Mais recentes primeiro</option>
+              </select>
+            </label>
+          </div>
           <ol className="chapter-list" aria-label="Capítulos da obra">
             {chapters.map((chapter) => (
               <li key={chapter.id}>

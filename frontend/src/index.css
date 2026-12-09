@@ -159,6 +159,17 @@ body {
   overflow-wrap: anywhere;
 }
 
+.chapter-sort {
+  margin: 0.75rem 0;
+}
+
+.chapter-sort select {
+  display: block;
+  margin-top: 0.25rem;
+  font: inherit;
+  min-height: 2.75rem;
+}
+
 .reader-toolbar {
   margin-bottom: 1rem;
   display: flex;
