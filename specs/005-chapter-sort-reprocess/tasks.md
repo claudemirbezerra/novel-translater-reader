@@ -79,14 +79,14 @@ description: "Task list for chapter sort preference and translation reprocess"
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T012 [P] [US2] Add failing tests in `backend/tests/test_preferences.py` (or extend the existing preferences test module): `GET` returns `chapter_sort` default `source`; `PUT` with `reversed` persists and round-trips; invalid value is rejected; `PUT` does not alter reading position
-- [ ] T013 [P] [US2] Add failing tests in `frontend/tests/ChaptersPage.test.tsx` and `frontend/tests/ChapterNav.test.tsx` (create nav test file if missing): with `chapter_sort=source` list and neighbors follow ascending `order_index`; with `reversed` the list and previous/next invert together; changing sort triggers `putPreferences` with `{ theme, chapter_sort }`
+- [x] T012 [P] [US2] Add failing tests in `backend/tests/test_preferences.py` (or extend the existing preferences test module): `GET` returns `chapter_sort` default `source`; `PUT` with `reversed` persists and round-trips; invalid value is rejected; `PUT` does not alter reading position
+- [x] T013 [P] [US2] Add failing tests in `frontend/tests/ChaptersPage.test.tsx` and `frontend/tests/ChapterNav.test.tsx` (create nav test file if missing): with `chapter_sort=source` list and neighbors follow ascending `order_index`; with `reversed` the list and previous/next invert together; changing sort triggers `putPreferences` with `{ theme, chapter_sort }`
 
 ### Implementation for User Story 2
 
-- [ ] T014 [P] [US2] Load and expose `chapter_sort` with theme in `frontend/src/App.tsx` and `frontend/src/api/types.ts` (`Preferences.chapter_sort: 'source' | 'reversed'`), including optimistic PUT + revert-on-failure consistent with theme
-- [ ] T015 [US2] Add a simple sort control and apply display order in `frontend/src/pages/ChaptersPage.tsx` (sort by `order_index`, then reverse when `chapter_sort === 'reversed'`); do not change backend `order_index` or request a sorted work payload
-- [ ] T016 [US2] Update `frontend/src/components/ChapterNav.tsx` to accept the active display order (or pre-ordered chapters) so previous/next follow `chapter_sort`, not a hard-coded ascending `order_index` only
+- [x] T014 [P] [US2] Load and expose `chapter_sort` with theme in `frontend/src/App.tsx` and `frontend/src/api/types.ts` (`Preferences.chapter_sort: 'source' | 'reversed'`), including optimistic PUT + revert-on-failure consistent with theme
+- [x] T015 [US2] Add a simple sort control and apply display order in `frontend/src/pages/ChaptersPage.tsx` (sort by `order_index`, then reverse when `chapter_sort === 'reversed'`); do not change backend `order_index` or request a sorted work payload
+- [x] T016 [US2] Update `frontend/src/components/ChapterNav.tsx` to accept the active display order (or pre-ordered chapters) so previous/next follow `chapter_sort`, not a hard-coded ascending `order_index` only
 
 **Checkpoint**: User Stories 1 and 2 work independently — refresh and sort do not depend on each other
 

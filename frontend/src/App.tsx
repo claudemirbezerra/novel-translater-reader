@@ -86,6 +86,17 @@ function App() {
           <ChaptersPage
             initialSourceUrl={pendingSourceUrl}
             onInitialUrlConsumed={() => setPendingSourceUrl(null)}
+            chapterSort={chapterSort}
+            onChapterSortChange={async (next) => {
+              const previous = chapterSort
+              setChapterSort(next)
+              try {
+                await putPreferences({ theme, chapter_sort: next })
+              } catch {
+                setChapterSort(previous)
+                setThemeError(THEME_SAVE_ERROR)
+              }
+            }}
           />
         )}
       </main>

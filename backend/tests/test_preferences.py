@@ -139,3 +139,26 @@ def test_reading_preferences_does_not_touch_the_reading_position(
     client.get("/api/preferences")
 
     assert _position_rows(db) == before
+
+
+def test_chapter_sort_reversed_round_trips(client: TestClient) -> None:
+    body = {"theme": "light", "chapter_sort": "reversed"}
+    saved = client.put("/api/preferences", json=body)
+
+    assert saved.status_code == 200
+    assert saved.json() == body
+    assert client.get("/api/preferences").json() == body
+
+
+@pytest.mark.parametrize("value", ["random", "", None, "SOURCE"])
+def test_invalid_chapter_sort_is_rejected(
+    client: TestClient, value: object
+) -> None:
+    response = client.put(
+        "/api/preferences",
+        json={"theme": "light", "chapter_sort": value},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "invalid_request"
+    assert client.get("/api/preferences").json() == DEFAULT

@@ -1,7 +1,8 @@
 import type { ChapterSummary } from '../api/types'
 
-// Chapter chrome: previous, next, and back to the ordered list for this work.
-// Neighbors come from order_index; the first has no previous, the last no next.
+// Chapter chrome: previous, next, and back to the list for this work.
+// `chapters` is already in display order (source or reversed); neighbors follow
+// that sequence, not a hard-coded ascending order_index sort.
 export default function ChapterNav({
   chapters,
   currentChapterId,
@@ -15,11 +16,10 @@ export default function ChapterNav({
   onNext: (chapterId: string) => void
   onBackToList: () => void
 }) {
-  const ordered = [...chapters].sort((a, b) => a.order_index - b.order_index)
-  const index = ordered.findIndex((chapter) => chapter.id === currentChapterId)
-  const previous = index > 0 ? ordered[index - 1] : null
+  const index = chapters.findIndex((chapter) => chapter.id === currentChapterId)
+  const previous = index > 0 ? chapters[index - 1] : null
   const next =
-    index >= 0 && index < ordered.length - 1 ? ordered[index + 1] : null
+    index >= 0 && index < chapters.length - 1 ? chapters[index + 1] : null
 
   return (
     <nav className="chapter-nav" aria-label="Navegação do capítulo">
