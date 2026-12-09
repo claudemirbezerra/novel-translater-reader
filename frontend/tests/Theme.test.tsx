@@ -32,7 +32,7 @@ afterEach(() => {
 
 describe('theme control', () => {
   it('asks the backend for the theme on entry and applies the saved night theme', async () => {
-    get.mockResolvedValue({ theme: 'night' })
+    get.mockResolvedValue({ theme: 'night', chapter_sort: 'source' })
     render(<App />)
 
     await waitFor(() => expect(appliedTheme()).toBe('night'))
@@ -41,7 +41,7 @@ describe('theme control', () => {
   })
 
   it('starts in the light theme', async () => {
-    get.mockResolvedValue({ theme: 'light' })
+    get.mockResolvedValue({ theme: 'light', chapter_sort: 'source' })
     render(<App />)
 
     await waitFor(() => expect(get).toHaveBeenCalled())
@@ -59,30 +59,30 @@ describe('theme control', () => {
   })
 
   it('switches to night, applies it, and saves only light or night', async () => {
-    get.mockResolvedValue({ theme: 'light' })
+    get.mockResolvedValue({ theme: 'light', chapter_sort: 'source' })
     const user = userEvent.setup()
     render(<App />)
 
     await user.click(await screen.findByRole('button', { name: /tema noturno/i }))
 
     await waitFor(() => expect(appliedTheme()).toBe('night'))
-    expect(put).toHaveBeenCalledWith({ theme: 'night' })
+    expect(put).toHaveBeenCalledWith({ theme: 'night', chapter_sort: 'source' })
     expect(await screen.findByRole('button', { name: /tema claro/i })).toBeInTheDocument()
   })
 
   it('switches back to light and saves it', async () => {
-    get.mockResolvedValue({ theme: 'night' })
+    get.mockResolvedValue({ theme: 'night', chapter_sort: 'source' })
     const user = userEvent.setup()
     render(<App />)
 
     await user.click(await screen.findByRole('button', { name: /tema claro/i }))
 
     await waitFor(() => expect(appliedTheme()).toBe('light'))
-    expect(put).toHaveBeenCalledWith({ theme: 'light' })
+    expect(put).toHaveBeenCalledWith({ theme: 'light', chapter_sort: 'source' })
   })
 
   it('does not touch the reading position when the theme changes', async () => {
-    get.mockResolvedValue({ theme: 'light' })
+    get.mockResolvedValue({ theme: 'light', chapter_sort: 'source' })
     const user = userEvent.setup()
     render(<App />)
 
@@ -93,7 +93,7 @@ describe('theme control', () => {
   })
 
   it('goes back to the previous theme and tells the reader when saving fails', async () => {
-    get.mockResolvedValue({ theme: 'light' })
+    get.mockResolvedValue({ theme: 'light', chapter_sort: 'source' })
     put.mockRejectedValue(new ApiError(500, 'internal_error', 'Erro interno.'))
     const user = userEvent.setup()
     render(<App />)
@@ -105,7 +105,7 @@ describe('theme control', () => {
   })
 
   it('keeps the control in the header, next to the menu, on every destination', async () => {
-    get.mockResolvedValue({ theme: 'light' })
+    get.mockResolvedValue({ theme: 'light', chapter_sort: 'source' })
     const user = userEvent.setup()
     render(<App />)
 

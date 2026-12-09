@@ -37,15 +37,23 @@ def _chapter(db: sqlite3.Connection, chapter_id: str, order_index: int, work_id:
 def test_init_db_is_idempotent_and_seeds_a_single_light_preference(db_path: Path) -> None:
     init_db(db_path)
     conn = connect(db_path)
-    rows = conn.execute("SELECT id, theme FROM reader_preference").fetchall()
-    assert [(r["id"], r["theme"]) for r in rows] == [(1, "light")]
+    rows = conn.execute(
+        "SELECT id, theme, chapter_sort FROM reader_preference"
+    ).fetchall()
+    assert [(r["id"], r["theme"], r["chapter_sort"]) for r in rows] == [
+        (1, "light", "source")
+    ]
 
 
 def test_preference_allows_only_one_row_and_known_themes(db: sqlite3.Connection) -> None:
     with pytest.raises(sqlite3.IntegrityError):
-        db.execute("INSERT INTO reader_preference (id, theme) VALUES (2, 'light')")
+        db.execute(
+            "INSERT INTO reader_preference (id, theme, chapter_sort) VALUES (2, 'light', 'source')"
+        )
     with pytest.raises(sqlite3.IntegrityError):
         db.execute("UPDATE reader_preference SET theme = 'sepia'")
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("UPDATE reader_preference SET chapter_sort = 'random'")
 
 
 def test_work_source_url_is_unique(db: sqlite3.Connection) -> None:

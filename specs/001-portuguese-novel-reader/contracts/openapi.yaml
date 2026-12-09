@@ -12,17 +12,17 @@ paths:
   /api/preferences:
     get:
       operationId: getPreferences
-      summary: Tema claro ou noturno deste leitor.
+      summary: Tema e ordenação de capítulos deste leitor.
       responses:
         "200":
-          description: Tema atual.
+          description: Preferências atuais (tema e ordenação da lista).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Preferences"
     put:
       operationId: putPreferences
-      summary: Grava o tema sem mover a posição de leitura.
+      summary: Grava tema e ordenação sem mover a posição de leitura.
       requestBody:
         required: true
         content:
@@ -31,7 +31,7 @@ paths:
               $ref: "#/components/schemas/Preferences"
       responses:
         "200":
-          description: Tema gravado.
+          description: Preferências gravadas.
           content:
             application/json:
               schema:
@@ -185,6 +185,18 @@ paths:
       parameters:
         - $ref: "#/components/parameters/WorkId"
         - $ref: "#/components/parameters/ChapterId"
+        - name: refresh
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: |
+            `false` (omitido): servir cache quando fonte e versão do prompt
+            não mudaram. `true`: forçar nova geração; em sucesso substitui a
+            leitura guardada; em falha, se houver leitura anterior, mantém-na
+            e preenche `warning`; senão `502` `unreachable` com mensagem
+            amigável. Causa técnica só nos logs.
       responses:
         "200":
           description: |
@@ -315,11 +327,18 @@ components:
           type: string
     Preferences:
       type: object
-      required: [theme]
+      required: [theme, chapter_sort]
       properties:
         theme:
           type: string
           enum: [light, night]
+        chapter_sort:
+          type: string
+          enum: [source, reversed]
+          description: |
+            `source` = ordem de descoberta (`order_index` crescente).
+            `reversed` = mesma sequência invertida na listagem e na
+            navegação anterior/próximo. Default em DBs antigos: `source`.
     DiscoveryRequest:
       type: object
       required: [title]

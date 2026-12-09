@@ -66,6 +66,14 @@ def _add_missing_columns(conn: sqlite3.Connection) -> None:
     if "title_pt" not in chapter_columns:
         conn.execute("ALTER TABLE chapter ADD COLUMN title_pt TEXT")
 
+    preference_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(reader_preference)")
+    }
+    if "chapter_sort" not in preference_columns:
+        conn.execute(
+            "ALTER TABLE reader_preference ADD COLUMN chapter_sort TEXT NOT NULL DEFAULT 'source'"
+        )
+
 
 def init_db(path: str | Path) -> None:
     """Create the database file, its folder, and every table if missing."""
