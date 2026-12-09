@@ -306,6 +306,69 @@ def test_refresh_failure_without_prior_is_502(
     assert response.json()["code"] == "unreachable"
 
 
+def test_source_script_residue_answer_is_not_stored_as_success(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+) -> None:
+    work_id, chapter_ids = _seed_work(db)
+    chapter_id = chapter_ids[0]
+    fetch.pages[CHAPTER_URL] = _chapter_html(SOURCE_TEXT)
+    language.portuguese = False
+    leftover = (
+        "ロッドジャは鍛冶屋に入った。"
+        "ハンマーが金床に一度響いた。"
+    )
+    llm.queue(
+        _model_json(paragraphs=[leftover, leftover], glossary=[]),
+        _model_json(paragraphs=[leftover, leftover], glossary=[]),
+    )
+
+    response = client.get(f"/api/works/{work_id}/chapters/{chapter_id}")
+
+    assert response.status_code in (422, 502)
+    assert db.execute("SELECT COUNT(*) FROM reading").fetchone()[0] == 0
+
+
+def test_source_script_residue_keeps_prior_reading_with_warning(
+    client: TestClient,
+    db: sqlite3.Connection,
+    fetch: FakePageFetch,
+    llm: FakeLlm,
+    language: FakeLanguageId,
+) -> None:
+    work_id, chapter_ids = _seed_work(db)
+    chapter_id = chapter_ids[0]
+    fetch.pages[CHAPTER_URL] = _chapter_html(SOURCE_TEXT)
+    language.portuguese = False
+    llm.queue(_model_json())
+    assert client.get(f"/api/works/{work_id}/chapters/{chapter_id}").status_code == 200
+
+    leftover = (
+        "ロッドジャは鍛冶屋に入った。"
+        "ハンマーが金床に一度響いた。"
+    )
+    fetch.pages[CHAPTER_URL] = _chapter_html(
+        "Rodja walked into the forge again.\n\nThe hammer rang twice against the anvil."
+    )
+    llm.queue(
+        _model_json(paragraphs=[leftover, leftover], glossary=[]),
+        _model_json(paragraphs=[leftover, leftover], glossary=[]),
+    )
+
+    response = client.get(f"/api/works/{work_id}/chapters/{chapter_id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["warning"]
+    assert body["paragraphs"] == [
+        "Ródjia entrou na forja.",
+        "O martelo ecoou uma vez contra a bigorna.",
+    ]
+
+
 def test_rejected_model_answer_keeps_prior_reading_with_warning(
     client: TestClient,
     db: sqlite3.Connection,

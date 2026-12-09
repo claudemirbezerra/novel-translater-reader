@@ -100,13 +100,13 @@ description: "Task list for chapter sort preference and translation reprocess"
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T017 [P] [US3] Add failing unit tests in `backend/tests/test_reading_validation.py`: paragraph that is mostly leftover CJK/hangul source prose raises `ValidationError`; Portuguese paragraph with a glossary `source_form` and/or first-occurrence original in parentheses is accepted; short/empty source edge cases do not false-positive; length/count rules still apply
-- [ ] T018 [P] [US3] Add failing integration coverage in `backend/tests/test_reading.py`: a soft-model answer with residual source script is not stored as a successful reading; with prior reading, keep-prior + warning path still works after exhausted retries
+- [x] T017 [P] [US3] Add failing unit tests in `backend/tests/test_reading_validation.py`: paragraph that is mostly leftover CJK/hangul source prose raises `ValidationError`; Portuguese paragraph with a glossary `source_form` and/or first-occurrence original in parentheses is accepted; short/empty source edge cases do not false-positive; length/count rules still apply
+- [x] T018 [P] [US3] Add failing integration coverage in `backend/tests/test_reading.py`: a soft-model answer with residual source script is not stored as a successful reading; with prior reading, keep-prior + warning path still works after exhausted retries
 
 ### Implementation for User Story 3
 
-- [ ] T019 [US3] Implement source-script residue detection in `backend/app/domain/reading_validation.py` inside `validate_model_reading` after existing parse/count/length checks: strip justified spans (existing/update glossary `source_form`s and parenthetical originals after Portuguese forms), then reject when remaining CJK/hangul density is substantial per research.md; raise `ValidationError` with a clear message for logs
-- [ ] T020 [US3] Confirm `backend/app/domain/reading.py` retry/split path already treats the new `ValidationError` like other validation failures (no new pipeline); adjust only if incomplete failures incorrectly skip retry or get stored; ensure final failure logs include the incomplete-translation cause
+- [x] T019 [US3] Implement source-script residue detection in `backend/app/domain/reading_validation.py` inside `validate_model_reading` after existing parse/count/length checks: strip justified spans (existing/update glossary `source_form`s and parenthetical originals after Portuguese forms), then reject when remaining CJK/hangul density is substantial per research.md; raise `ValidationError` with a clear message for logs
+- [x] T020 [US3] Confirm `backend/app/domain/reading.py` retry/split path already treats the new `ValidationError` like other validation failures (no new pipeline); adjust only if incomplete failures incorrectly skip retry or get stored; ensure final failure logs include the incomplete-translation cause
 
 **Checkpoint**: All three stories independently functional
 
